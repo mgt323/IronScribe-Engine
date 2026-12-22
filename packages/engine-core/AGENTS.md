@@ -35,9 +35,10 @@ actorId)` (the procedure that ends a turn taken by acting). Optional
   `playerTurnProcedure(state, actorId)` (the actor's whole turn when no menu applies,
   e.g. a death save) and `isActorDefeated(state, actorId)` (terminal: the hero is dead)
 - Several targets (7B.2): `ActionRequest.targetAliases` (optional list; `targetAlias`, if also
-  set, must be its first entry), `MenuAction.maxTargets` (default 1). `validateRequest` dedupes,
-  checks every alias, rejects more than `maxTargets` (`unexpected_target`), and returns
-  `ResolvedRequest` with `target` (first) and `targets` (all, in order, `[]` when none)
+  set, must be its first entry), `MenuAction.maxTargets` (default 1). `validateRequest` preserves
+  repeated aliases (e.g. `T1, T1, T2` for per-dart Magic Missile slots), checks every alias,
+  rejects more than `maxTargets` (`unexpected_target`), and returns `ResolvedRequest` with `target`
+  (first) and `targets` (all, in order, `[]` when none)
 - `Fact` is `{ key, text }` plus optional `source` and `targetIds`, set only by the orchestrator on facts an NPC
   step produced (who acted, who it was aimed at). Rule systems never set them.
 - `CheckDcContext` is typed (`actorId`, `ability`, `skill`, optional

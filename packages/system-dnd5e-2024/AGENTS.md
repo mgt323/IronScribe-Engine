@@ -29,8 +29,8 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
 - `readCreature(entity, catalog)` is the shared view: mods, AC, saves, skills,
   initiative (Dexterity modifier only), defenses, condition immunities
 - Menu: `weapon:<id>` for each carried weapon, then character spells (below); `monster:<actionId>` for each
-  melee or ranged monster attack, with `monster:multiattack` first when
-  `expandMultiattack` accepts it (fixed integer steps, no options, all attacks), then supported
+  melee or ranged monster attack, with Multiattack variants first when
+  `expandMultiattackVariants` accepts them (see 7B.3 below), then supported
   monster save actions. Targets are other engaged creatures above 0 HP.
   Incapacitated creatures (including paralyzed, stunned, unconscious) offer nothing
 - `resolve` is `resolveAction` (`resolve-action.ts`), the one dispatcher: weapon and monster attacks,
@@ -93,8 +93,8 @@ catalog, allowlist?)`. Spent slots are `entity.system.spellSlotsUsed` (`{ "1": 1
   `onSuccess` of `half` or `none` (`other` is never read as "no damage"). Conditions the stat block adds on a
   failed save (Grappled, Restrained) are not applied yet. `entity.system.usage`
   (`{ expended, counts }`, `usage.ts`) records limited actions: recharge and per-rest actions become
-  expended after one use, per-day actions count uses. Recharge rolls are 7B.3, so an expended
-  action stays off the menu until then. Monster Spellcasting is not on the menu yet
+  expended after one use, per-day actions count uses. Recharge rolls are implemented in 7B.3
+  (`runRecharge`, rolled at the start of the NPC's turn). Monster Spellcasting is not on the menu yet
 - Hide (7C.3, SRD 5.2.1): a Stealth check is Hide at DC 15 before combat, or
   during combat when `entity.system.canHide` is true or `unawareOf` is a
   non-empty list of ids (cover and heavy obscurement are Stage 8). Success

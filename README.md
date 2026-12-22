@@ -10,7 +10,7 @@ Version 1 is theater-of-the-mind and single player.
 
 ## Status
 
-Stages 0-6 (tooling, dice, engine-core, SRD import, D&D rules, LLM providers, CLI play) are done, including the full SRD 5.2.1 data set (Stage 3b). See [docs/status.md](docs/status.md).
+Stages 0-6 (tooling, dice, engine-core, SRD import, D&D rules, LLM providers, CLI play) are done, including the full SRD 5.2.1 data set (Stage 3b). Stage 7 (7A combat loop, 7B dying/spells/multiattack/NPC policy, 7C narration grounding/mixed spawns/proximity/Hide) is implemented with a hardening pass and live 7C eval pending; see [docs/status.md](docs/status.md) and [docs/stage-7-audit.md](docs/stage-7-audit.md).
 
 ## License
 
@@ -52,7 +52,7 @@ pnpm --filter @iron-scribe/cli build
 pnpm play -- --url http://127.0.0.1:5001
 ```
 
-You confirm a Level 1 Rogue, then type. `/help` lists `/status`, `/sheet`,
+You confirm a Level 1 Rogue (default) or Sorcerer (`--archetype sorcerer`; `--hp <n>` overrides HP for testing), then type. `/help` lists `/status`, `/sheet`,
 `/act`, `/spawn`, `/init`, `/undo`, `/redo`, `/log`, and `/save`.
 
 ### LLM eval

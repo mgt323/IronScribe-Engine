@@ -1,8 +1,9 @@
 # Stage 7: Encounters
 
 Stage 7 is split in three. 7A and 7B are done. 7C (scene, spawns,
-narration) is split into 7C.1 (done), 7C.2 (done) and 7C.3. All three come before the
-web UI (Stage 8).
+narration) is split into 7C.1 (done), 7C.2 (done) and 7C.3 (done in code;
+hardening and live 7C eval pending). See [stage-7-audit.md](stage-7-audit.md)
+for known bugs and priorities before Stage 8.
 Day-to-day progress lives in `docs/status.md`; this file is the scope record.
 
 ## 7A: done
@@ -68,9 +69,10 @@ purpose): upcasting, Innate Sorcery and other class features, monster Spellcasti
 failed save (Grappled and the like), and recharge rolls (7B.3). Items 4 below is covered for characters and
 for monster save actions; monster spells remain.
 
-Items still open:
+### Original 7B backlog (resolved by 7B.1–7B.3 above)
 
-Rules the engine still lacks. Nothing here needs new scene concepts.
+Historical scope list; see 7B.1–7B.3 above for what shipped and [stage-7-audit.md](stage-7-audit.md)
+for remaining gaps and deferred items.
 
 1. **Death saves** and the dying state for the player. Today a character at 0 HP
    is just Unconscious and the encounter is suspended with no way out.
@@ -138,7 +140,9 @@ own.
    decides when creatures become `gone` is still Stage 9. The event is what a
    later stage emits.
 7. **Mid-combat spawns** (done, 7C.3). An engaged spawn during an encounter joins
-   the order (`joinEncounter`, group initiative included). A `nearby` spawn waits.
+   the order (`joinEncounter`, group initiative included). A `nearby` spawn is intended
+   to wait, though `dndNextCombatStep` currently pulls `nearby` hostiles in on the
+   next step (see [stage-7-audit.md](stage-7-audit.md), P0-1).
 
 ### Spawn and intent
 
@@ -154,6 +158,6 @@ own.
 
 ## Later stages
 
-Encounter definitions from a GM or scene belong to Stage 9 (campaign memory),
-not 7C. Improvised spawns from player prose stay needed even then. Web UI is
-Stage 8, desktop 10, Daggerheart 11.
+Stage 8 is core rules and action economy (before UI). Web UI is Stage 9,
+campaign memory is Stage 10 (encounter definitions from a GM or scene belong
+there, not 7C), desktop is Stage 11, Daggerheart is Stage 12.

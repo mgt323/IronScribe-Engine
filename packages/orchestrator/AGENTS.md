@@ -46,7 +46,9 @@ state except by calling the engine.
   downed by a faster NPC skips the declared action
 - Several targets (7B.2): `DecisionSchema` stays flat: `targetAlias`, `secondaryTargetAlias`,
   `tertiaryTargetAlias` (all required, nullable enums). Refinements: tertiary needs secondary,
-  no repeats, no more than the action's `maxTargets`, none for a no-target action. `steps.ts`
+  secondary needs primary, repeated aliases are allowed (one slot per dart or sub-attack; area
+  saves deduplicate inside the rules), no more than the action's `maxTargets`, none for a
+  no-target action. `steps.ts`
   sends `targetAliases` to `perform` when more than one is named (`targetAliasesOf`). The decision
   prompt marks actions that take several targets. Narration prompt turns `save` facts into plain
   `Outcome:` lines. NPC facts: only `attack` becomes `npc_attack`; spells and save actions add a

@@ -1,20 +1,21 @@
 # Status
 
-| Stage | Name                                  | Status      |
-| ----- | ------------------------------------- | ----------- |
-| 0     | Monorepo, lint, Vitest, AGENTS.md, CI | Done        |
-| 1     | dice                                  | Done        |
-| 2     | engine-core                           | Done        |
-| 3     | SRD import                            | Done        |
-| 3b    | Full SRD import (all 25 files)        | Done        |
-| 4     | D&D rules                             | Done        |
-| 5     | LLM providers + eval                  | Done        |
-| 6     | CLI play                              | Done        |
-| 7     | Encounters (7A, 7B, 7C done)          | In progress |
-| 8     | Web UI                                | Not started |
-| 9     | Campaign memory                       | Not started |
-| 10    | Desktop shell                         | Not started |
-| 11    | Daggerheart                           | Not started |
+| Stage | Name                                                   | Status      |
+| ----- | ------------------------------------------------------ | ----------- |
+| 0     | Monorepo, lint, Vitest, AGENTS.md, CI                  | Done        |
+| 1     | dice                                                   | Done        |
+| 2     | engine-core                                            | Done        |
+| 3     | SRD import                                             | Done        |
+| 3b    | Full SRD import (all 25 files)                         | Done        |
+| 4     | D&D rules                                              | Done        |
+| 5     | LLM providers + eval                                   | Done        |
+| 6     | CLI play                                               | Done        |
+| 7     | Encounters (7A, 7B, 7C implemented; hardening pending) | In progress |
+| 8     | Core rules & action economy (planned; see audit)       | Not started |
+| 9     | Web UI                                                 | Not started |
+| 10    | Campaign memory                                        | Not started |
+| 11    | Desktop shell                                          | Not started |
+| 12    | Daggerheart                                            | Not started |
 
 ## Stage 0 notes
 
@@ -127,8 +128,8 @@ Done in one chat by explicit choice, an exception to one stage per chat.
 - `resolveCheckDc` is engine-owned. Official SRD typical DCs are 5 / 10 / 15 /
   20 / 25 / 30. Unbanded checks use `PROJECT_DEFAULT_CHECK_DC` (12), a temporary
   fallback, not an SRD band
-- Stealth is a normal ability check. The fact is `Stealth N vs DC 12, success|failure`.
-  It does not grant Invisible, change Advantage, or spend an action
+- Stealth was a normal ability check (DC 12, fact-only) at Stage 6; superseded
+  by Hide (DC 15, Invisible, Surprise) in Stage 7C.3
 - `undoTurn` / `redoTurn` restore one `EngineSnapshot` for the whole turn.
   Clarify, none, `/status`, and `/sheet` do not push history or clear redo.
   A failed object call restores the pre-turn snapshot with no redo trace.
@@ -139,7 +140,7 @@ Done in one chat by explicit choice, an exception to one stage per chat.
   (warrior, minion, boss). A real game must not ask. Accepted for now. Planned
   for Stage 7: the engine picks a default variant for a generic name (a "default
   variant" field in catalog overrides) and asks only when the player names a
-  variant or role. Encounter definitions from a GM or scene (Stage 9) would
+  variant or role. Encounter definitions from a GM or scene (Stage 10) would
   replace player-driven spawning. The answer keeps the original count, attitude
   and intent (`spawnCount` survives the clarify turn)
 - Stage 7 design note, engagement: combat should not be inferred from "a hostile
@@ -150,14 +151,14 @@ Done in one chat by explicit choice, an exception to one stage per chat.
   noticed by is not engaged with the player; a hidden player is not visible to
   it). Initiative is then rolled for the engaged participants only. Surprise
   (the `surprised` list that `rollInitiative` already accepts) comes with that
-  work and is not implemented now. Until then `encounterStart` rolls initiative
-  before the first targeted attack when a hostile is present, with nobody
-  surprised
-- Stage 7 gap, scene shift: nothing emits `entity.presenceSet`, so creatures never
-  leave. After the player moves on, the earlier guard, cultist and fallen
-  creatures stay present, and no new initiative is rolled for the next fight
-  because `state.system.encounter` already exists. Needs a scene or location
-  concept that sets presence and ends or restarts the encounter. The eval case
+  work and is now partially implemented in 7C.3 via `hide.ts` (`unawareOf`,
+  Hide DC 15)
+- Stage 7 gap, scene shift: `engageNearbyHostiles` (7C.3) now emits
+  `entity.presenceSet` to move `nearby` hostiles to `engaged`, but nothing sets
+  creatures to `gone` yet. After the player moves on, earlier creatures stay in
+  the scene, and no new initiative is rolled for the next fight because
+  `state.system.encounter` already exists. Needs a scene or location concept
+  that sets `gone` and ends or restarts the encounter. The eval case
   `e2e-three-encounters` only checks what exists today: a new hostile appears
   and becomes the target
 - Intent has a required `spawnIsNew` flag. The model once spawned a third
@@ -266,7 +267,7 @@ Scope record: `docs/stage-7-encounters.md`. Rules in `packages/system-dnd5e-2024
 ## Stage 7B eval (live)
 
 - The 7A eval moved to `apps/cli/eval/stage-7a/` (`eval:7a`). The 7B eval is `apps/cli/eval/stage-7b/`
-  (`eval:7b`): 24 cases in `dying`, `spell`, `npc`, `e2e`; flags in `--help`. Details in `apps/cli/AGENTS.md`
+  (`eval:7b`): 26 cases in `dying`, `spell`, `npc`, `e2e`; flags in `--help`. Details in `apps/cli/AGENTS.md`
 - Oracle run: 100% over several seeds, 0 invariant violations. Live run after the alias fix (`eval-stage7b.json`,
   KoboldCpp, gemma-4-26B-A4B, 3 runs, 61 counted, 2 skipped): pass 100% in every category, 0 invariant violations,
   0 schema failures, no flaky cases. Model behavior: spell 100% (24/24), several targets 100% (6/6), target 87.5% (7/8),
@@ -314,3 +315,4 @@ Scope record: `docs/stage-7-encounters.md`.
 - Intent slots gained `spawnNProximity` (`engaged` or `nearby`, null on an empty slot, null on a filled slot means engaged). A spawn during an encounter is a reinforcement. `afterSpawn` runs `joinEncounter`: a `templateRef` already in the order keeps that roll; newcomers slot into the existing order; the current turn stays on the same creature; anyone inserted earlier this round is marked acted. A nearby hostile is pulled in by `engageNearby` the same way once a fight exists
 - Hide (SRD 5.2.1) is a Dexterity (Stealth) check vs DC 15, legal before combat or when `canHide` or a non-empty `unawareOf` is set (cover and obscurement are Stage 8). Success grants Invisible and stores the total on `hiddenStealthDc`, unless an opponent's Passive Perception meets it. An attack roll, a verbal spell, or a Search (Perception vs that total) ends it. Surprised creatures have Disadvantage on initiative, Invisible creatures have Advantage, and both together are a normal roll. `encounterStart` surprises opponents below the Hide total and anyone listed in `unawareOf`
 - Eval: `flow-reinforcement-joins` replaces the old mid-combat refusal. Oracle eval 100% on the 7A and 7B suites, 0 invariant violations. Live model eval not rerun
+- Known bugs, edge cases, and Stage 8 readiness notes are tracked in [stage-7-audit.md](stage-7-audit.md) (no fixes applied yet)
