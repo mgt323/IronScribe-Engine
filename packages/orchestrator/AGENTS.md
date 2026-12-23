@@ -14,9 +14,18 @@ state except by calling the engine.
 - `runTurn(input)` — intent, then spawn, check, and a decision from the menu
   rebuilt after those commits. Narration is last
 - `runSpawn`, `runAction`, `runProcedureTurn` share that undo history
-- The decision prompt names the last target (or T1) as the default when the
-  player names none or says "again". The schema still rejects a null target for
-  a targeted action
+- The decision prompt lists each action's legal targets: `(valid targets: …)` when
+  `validTargets` is a nonempty list, `(no legal targets)` when that list is empty,
+  and `(no target)` only when `needsTarget` is false. If the player names no
+  target or says "again", the last alias is used only when it is legal for the
+  chosen action; otherwise the first alias on that action's list. Only an
+  unconstrained action may fall back to T1, and only if T1 is present. The
+  schema still rejects a null target for a targeted action and any alias outside
+  `validTargets`
+- Turn history lives in `history.ts`: logs, undo/redo stacks, `record` and
+  `finishResolved`. `createOrchestrator` keeps intent, pending spawn, mechanics
+  and public methods. A resolved entry is registered before narration; the
+  prompt, reply or partial text and error attach to that same entry
 - No decision call when no menu action is usable (every action needs a target
   and none is present): the turn ends as `none`
 - `undoTurn` / `redoTurn` each call `engine.restore` once for the whole turn.
@@ -53,7 +62,7 @@ state except by calling the engine.
   prompt marks actions that take several targets. Narration prompt turns `save` facts into plain
   `Outcome:` lines. NPC facts: only `attack` becomes `npc_attack`; spells and save actions add a
   `use` fact (`<id> uses Acid Breath`)
-- Intent prompt lists `Present` (engaged) and `Nearby (not engaged)`. `spawnIsNew` is false for either list. Narration prompt (7C.1, `prompts.ts`, `outcomes.ts`): "Creatures in scene" lists engaged creatures only. Only
+- Intent prompt lists `Present` (engaged) and `Nearby (not engaged)`. `spawnIsNew` is false for either list. Static prompt examples stay ruleset-neutral. Narration prompt (7C.1, `prompts.ts`, `outcomes.ts`): "Creatures in scene" lists engaged creatures only; `Nearby (in the distance, not engaged)` lists nearby creatures. Only
   they may be shown as here, acting or touching anything; off-screen or backstory people may appear as memory
   only when the player line or facts establish them; a creature the engine did not spawn never enters, even if
   the player names it. The player line is labelled tone and intent only. Inner states (notices, feels, intends)
