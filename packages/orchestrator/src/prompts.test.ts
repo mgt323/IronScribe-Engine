@@ -8,7 +8,7 @@ import {
 import { makeEntity } from '@iron-scribe/engine-core/testing';
 import { describe, expect, it } from 'vitest';
 
-import { buildDecisionPrompt, buildNarrationPrompt } from './prompts.js';
+import { buildDecisionPrompt, buildIntentPrompt, buildNarrationPrompt } from './prompts.js';
 import { buildDecisionSchema } from './schemas.js';
 
 const named = (
@@ -170,6 +170,111 @@ describe('decision prompt legal targets', () => {
     expect(schema.safeParse(decisionOf('A3', 'T1')).success).toBe(true);
     expect(schema.safeParse(decisionOf('A4', null)).success).toBe(true);
     expect(schema.safeParse(decisionOf('A6', 'T2')).success).toBe(false);
+  });
+});
+
+const DND_STATIC = [
+  'Magic Missile',
+  'Burning Hands',
+  'goblin_warrior_1',
+  'the goblin',
+  'goblin',
+  'dragon',
+  'wolf',
+  'bandit',
+  'dagger',
+];
+
+const neutralState = applyEvents(
+  createInitialState({ seed: 1 }),
+  [
+    makeEntity('hero', { name: 'Mira' }),
+    named('scout_1', 'Scout', 'hostile'),
+    named('rider_1', 'Rider', 'hostile', 'nearby'),
+  ].map((entity) => ({ type: 'entity.spawned' as const, entity })),
+);
+
+describe('ruleset-neutral prompt examples', () => {
+  it('keeps static decision, narration and intent instructions free of named D&D examples', () => {
+    const decision = buildDecisionPrompt(
+      {
+        actions: [
+          { alias: 'A1', actionId: 'weapon:blade', label: 'Blade', needsTarget: true },
+          {
+            alias: 'A2',
+            actionId: 'spell:burst',
+            label: 'Burst',
+            needsTarget: true,
+            maxTargets: 3,
+          },
+        ],
+        targets: [{ alias: 'T1', entityId: 'scout_1', label: 'Scout' }],
+      },
+      'I strike',
+    ).scene;
+    const narration = buildNarrationPrompt(
+      'I wait',
+      [{ key: 'attack', text: '9 vs AC 12, hit' }],
+      neutralState,
+      'hero',
+    ).scene;
+    const intent = buildIntentPrompt(neutralState, 'hero', 'I wait').scene;
+    for (const name of DND_STATIC) {
+      expect(decision).not.toContain(name);
+      expect(narration).not.toContain(name);
+      expect(intent).not.toContain(name);
+    }
+    expect(decision).toContain('a multi-hit action');
+    expect(decision).toContain('an area effect');
+    expect(decision).toContain('T1, T1, T2');
+    expect(narration).toContain('creature_1');
+    expect(narration).toContain('the creature');
+    expect(narration).toContain('Creatures in scene:');
+    expect(narration).toContain('Nearby (in the distance, not engaged):');
+    expect(intent).toContain('Present:');
+    expect(intent).toContain('Nearby (not engaged):');
+    expect(intent).toContain('spawnIsNew');
+    expect(intent).toContain('wantsAction');
+  });
+
+  it('still prints supplied action labels, creature names and player text verbatim', () => {
+    const decision = buildDecisionPrompt(
+      {
+        actions: [
+          {
+            alias: 'A2',
+            actionId: 'spell:burning-hands',
+            label: 'Burning Hands',
+            needsTarget: true,
+            maxTargets: 3,
+          },
+        ],
+        targets: [{ alias: 'T1', entityId: 'goblin_warrior_1', label: 'Goblin Warrior' }],
+      },
+      'I cast Burning Hands',
+    ).scene;
+    expect(decision).toContain('A2 spell:burning-hands — Burning Hands (up to 3 targets)');
+    expect(decision).toContain('T1 goblin_warrior_1 — Goblin Warrior');
+    expect(decision).toContain('Player: I cast Burning Hands');
+
+    const narration = buildNarrationPrompt(
+      'I stab the goblin',
+      [{ key: 'attack', text: '15 vs AC 12, hit' }],
+      applyEvents(
+        createInitialState({ seed: 1 }),
+        [
+          makeEntity('hero', { name: 'Mira' }),
+          named('goblin_warrior_1', 'Goblin Warrior', 'hostile'),
+        ].map((entity) => ({ type: 'entity.spawned' as const, entity })),
+      ),
+      'hero',
+    ).scene;
+    expect(narration).toContain('goblin_warrior_1 = Goblin Warrior');
+    expect(narration).toContain('I stab the goblin');
+
+    const intent = buildIntentPrompt(state, 'hero', 'A goblin appears').scene;
+    expect(intent).toContain('rat_1 — Rat');
+    expect(intent).toContain('Player: A goblin appears');
   });
 });
 
