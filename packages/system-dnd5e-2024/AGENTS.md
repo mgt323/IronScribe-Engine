@@ -157,3 +157,14 @@ beyond Dexterity. Class features are not actions yet (Innate Sorcery and similar
   hold. Actions by expected damage (save: 0.65 per creature, up to 3; attack: damage x hit chance);
   ties go to Multiattack, then melee, then menu order. A Multiattack splits across two targets when
   the first would fall to one step
+
+## Sneak Attack (Rogue)
+
+- `Character.rogueLevel` (0 = not a Rogue) gives `ceil(level / 2)` d6 (`sneakAttackDice`, 10d6 cap).
+  `sneak-attack.ts` is wired into `attackOnce`; weapon attacks only, finesse or ranged weapons
+- Applies on a hit with Advantage on the roll, or an engaged, conscious (not incapacitated) ally of the
+  attacker (the player side: no attitude or `friendly`) and no Disadvantage. Disadvantage always
+  cancels it, even when Advantage cancelled it out of the d20 (`AttackResult.hadAdvantage/hadDisadvantage`)
+- Once per turn: `entity.system.sneakAttackTurn` is `round:turnIndex`, so a reaction on another
+  creature's turn can use it again. Outside an encounter no turn is tracked
+- Extra dice are added to the weapon damage part (one defense pass), doubled on a critical hit; fact `sneak`

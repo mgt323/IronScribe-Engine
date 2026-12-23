@@ -17,12 +17,15 @@ import { readConditions } from './conditions.js';
 import { readCreature } from './creature.js';
 import { dealDamage, entityOf } from './deal-damage.js';
 import { breakHideEvents } from './hide.js';
+import { sneakAttackApplies, sneakAttackEvents, sneakDiceFor } from './sneak-attack.js';
 import { rollMonsterDamage, rollWeaponDamage, type DamagePart } from './damage.js';
 
 export interface PendingAttack {
   readonly bonus: number;
   readonly attackKind: 'melee' | 'ranged';
   rollDamage(critical: boolean, hadAdvantage: boolean): DamagePart[];
+  /** Sneak Attack d6 count when this is a Rogue's finesse or ranged weapon attack. */
+  readonly sneakDice?: number;
 }
 
 function weaponAttack(
@@ -39,6 +42,7 @@ function weaponAttack(
   return {
     bonus: spec.bonus,
     attackKind: weapon.kind,
+    sneakDice: sneakDiceFor(sheet, weapon),
     rollDamage: (critical) => [rollWeaponDamage(rng, weapon, spec.modifier, critical)],
   };
 }
@@ -82,15 +86,14 @@ export function attackOnce(
   const revealed = breakHideEvents(attacker);
   if (!result.hit) return { events: revealed, facts };
 
-  const dealt = dealDamage(
-    state,
-    defender.id,
-    pending.rollDamage(result.critical, result.mode === 'advantage'),
-    result.critical,
-    catalog,
-  );
+  const parts = pending.rollDamage(result.critical, result.mode === 'advantage');
+  const sneak = sneakAttackApplies(state, attacker, defender, pending.sneakDice ?? 0, result)
+    ? sneakAttackEvents(state, attacker, pending.sneakDice ?? 0, result.critical, rng, parts)
+    : null;
+  if (sneak) facts.push(sneak.fact);
+  const dealt = dealDamage(state, defender.id, sneak?.parts ?? parts, result.critical, catalog);
   facts.push(...dealt.facts);
-  return { events: [...dealt.events, ...revealed], facts };
+  return { events: [...dealt.events, ...(sneak?.events ?? []), ...revealed], facts };
 }
 
 /** One attack from the menu: roll to hit, then damage, then defenses. */

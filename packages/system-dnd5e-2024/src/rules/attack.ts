@@ -17,6 +17,9 @@ export interface AttackInput {
 
 export interface AttackResult {
   readonly mode: RollMode;
+  /** Raw sources before advantage and disadvantage cancel (Sneak Attack reads both). */
+  readonly hadAdvantage: boolean;
+  readonly hadDisadvantage: boolean;
   readonly rolls: readonly number[];
   readonly natural: number;
   readonly modifier: number;
@@ -67,10 +70,9 @@ export function attackRoll(rng: Rng, input: AttackInput): AttackResult {
     attacker: input.attacker,
     target: input.target,
   });
-  const mode = resolveRollMode({
-    advantage: effects.advantage || input.advantage === true,
-    disadvantage: effects.disadvantage || input.disadvantage === true,
-  });
+  const hadAdvantage = effects.advantage || input.advantage === true;
+  const hadDisadvantage = effects.disadvantage || input.disadvantage === true;
+  const mode = resolveRollMode({ advantage: hadAdvantage, disadvantage: hadDisadvantage });
   const modifier = input.bonus - effects.penalty;
   const rolled = rollD20(rng, { mode, modifier });
   const natural20 = rolled.natural === 20;
@@ -78,6 +80,8 @@ export function attackRoll(rng: Rng, input: AttackInput): AttackResult {
   const hit = natural20 || (!natural1 && rolled.total >= input.ac);
   return {
     mode,
+    hadAdvantage,
+    hadDisadvantage,
     rolls: rolled.rolls,
     natural: rolled.natural,
     modifier,
