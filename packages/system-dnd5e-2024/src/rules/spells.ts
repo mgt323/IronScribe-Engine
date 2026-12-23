@@ -38,15 +38,18 @@ function rollSpellDamage(spell: Spell, sheet: Character, rng: Rng, critical: boo
 
 /**
  * Magic Missile style darts, one slot per dart in the order given (a target may repeat:
- * [T1, T1, T2] is two darts on T1). One slot takes every dart, two slots take
- * [first, second, first], three or more take one each. A dart whose target is already
- * at 0 HP is not redirected: no spillover onto unchosen creatures.
+ * [T1, T1, T2] is two darts on T1). Extra darts wrap with `i % targetIds.length`.
+ * A dart whose target is already at 0 HP is not redirected: no spillover onto
+ * unchosen creatures.
  */
 export function dartAllocation(targetIds: readonly string[], darts: number): string[] {
   if (targetIds.length === 0) return [];
-  if (targetIds.length === 2)
-    return Array.from({ length: darts }, (_, i) => targetIds[i % 2] ?? '');
-  return Array.from({ length: darts }, (_, i) => targetIds[targetIds.length === 1 ? 0 : i] ?? '');
+  const allocated: string[] = [];
+  for (let i = 0; i < darts; i += 1) {
+    const id = targetIds[i % targetIds.length];
+    if (id !== undefined) allocated.push(id);
+  }
+  return allocated;
 }
 
 /** Rolls and applies each dart in turn on a running state. */
