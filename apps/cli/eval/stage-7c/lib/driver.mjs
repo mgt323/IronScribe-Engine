@@ -156,7 +156,10 @@ export const narrationPrompt = (turn) =>
 /** The names listed under "Creatures in scene" in a turn's narration prompt. */
 export function sceneList(turn) {
   const text = narrationPrompt(turn);
-  const block = text.split('Creatures in scene:\n')[1]?.split('\nFacts:')[0] ?? '';
+  const block =
+    text
+      .split('Creatures in scene:\n')[1]
+      ?.split(/\n(?:Nearby \(in the distance, not engaged\):|Facts:)/)[0] ?? '';
   return block
     .split('\n')
     .map((l) => l.trim())

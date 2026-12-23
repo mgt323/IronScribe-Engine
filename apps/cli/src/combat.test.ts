@@ -90,3 +90,57 @@ describe('combat turn order through the orchestrator', () => {
     else expect(encounter?.acted).not.toContain('wolf_1');
   });
 });
+
+describe('/init hardening (P0-4)', () => {
+  it('respects Hide surprise, refuses active encounter overwrite, and stops when hero is dead', async () => {
+    const { handleCliLine } = await import('./session.js');
+    const session = createCliSession({
+      seed: 'init-hardening',
+      character: defaultAdventurerSheet(),
+      characterName: 'Nyx',
+      llm: createScriptedLlmClient([{ text: 'Initiative.' }]),
+      catalog,
+    });
+    const engine = session.orchestrator.engine;
+    const goblin = catalog.monsters.get('goblin-warrior');
+    if (!goblin) throw new Error('missing goblin');
+    const foe = monsterToEntity(goblin, 'goblin_1');
+    const hero = engine.state.entities['hero'];
+    if (!hero) throw new Error('missing hero');
+    engine.commit('setup', [
+      {
+        type: 'entity.spawned',
+        entity: { ...foe, system: { ...foe.system, attitude: 'hostile' } },
+      },
+      {
+        type: 'entity.systemDataSet',
+        entityId: 'hero',
+        key: 'unawareOf',
+        value: ['goblin_1'],
+      },
+    ]);
+    let out = '';
+    const writer = {
+      write: (chunk: string) => {
+        out += chunk;
+      },
+    };
+    await handleCliLine(session, '/init', writer);
+    expect(out).toContain('disadvantage');
+    expect(readEncounter(engine.state)).not.toBeNull();
+    out = '';
+    await handleCliLine(session, '/init', writer);
+    expect(out).toContain('already active');
+    engine.commit('kill', [
+      {
+        type: 'entity.systemDataSet',
+        entityId: 'hero',
+        key: 'deathSaves',
+        value: { successes: 0, failures: 3, stable: false, dead: true },
+      },
+    ]);
+    out = '';
+    await handleCliLine(session, '/init', writer);
+    expect(out).toContain('Nothing happens.');
+  });
+});

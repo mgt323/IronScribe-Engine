@@ -85,7 +85,10 @@ function sceneList(turn) {
     turn.result.logEntry?.prompts
       .map((p) => p.scene)
       .find((s) => s.includes('Creatures in scene')) ?? '';
-  const block = text.split('Creatures in scene:\n')[1]?.split('\nFacts:')[0] ?? '';
+  const block =
+    text
+      .split('Creatures in scene:\n')[1]
+      ?.split(/\n(?:Nearby \(in the distance, not engaged\):|Facts:)/)[0] ?? '';
   const bad = [];
   const listed = block
     .split('\n')
@@ -166,7 +169,7 @@ function outcomes(turn) {
   }
   if (
     lines.some((l) => /Nobody is wounded/.test(l)) &&
-    f.some((x) => x.key === 'damage' || x.key === 'hp')
+    f.some((x) => x.key === 'hp' || (x.key === 'damage' && !/^0\b/.test(x.text)))
   )
     bad.push('"Nobody is wounded" beside a damage fact');
   for (const l of lines)
