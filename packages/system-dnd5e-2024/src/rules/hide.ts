@@ -5,7 +5,7 @@ import type { Catalog } from '../catalog/catalog.js';
 import { skillCheck } from './checks.js';
 import { conditionEvents, readConditions } from './conditions.js';
 import { readCreature } from './creature.js';
-import { isInScene } from './scene.js';
+import { isEngaged } from './scene.js';
 
 /** SRD 5.2.1 Hide: a Dexterity (Stealth) check against DC 15. Cover is Stage 8. */
 export const HIDE_DC = 15;
@@ -50,7 +50,7 @@ function opposes(actor: Entity, other: Entity): boolean {
 function opponents(state: GameState, actor: Entity): Entity[] {
   return state.spawnOrder.flatMap((id) => {
     const other = state.entities[id];
-    if (!other || other.id === actor.id || !isInScene(other) || other.hp.current <= 0) return [];
+    if (!other || other.id === actor.id || !isEngaged(other) || other.hp.current <= 0) return [];
     return opposes(actor, other) ? [other] : [];
   });
 }
@@ -72,11 +72,15 @@ export function breakHideEvents(entity: Entity): CoreEvent[] {
 export function surprisedBy(state: GameState, actorId: string, catalog: Catalog): string[] {
   const actor = state.entities[actorId];
   if (!actor) return [];
-  const ids = new Set(unawareOf(actor));
+  const ids = new Set(
+    unawareOf(actor).filter((id) => {
+      const target = state.entities[id];
+      return target !== undefined && isEngaged(target) && target.hp.current > 0;
+    }),
+  );
   const dc = hiddenStealthDc(actor);
   if (dc === null) return [...ids];
   for (const other of opponents(state, actor)) {
-    if (other.proximity !== 'engaged') continue;
     if (passivePerception(other, catalog) < dc) ids.add(other.id);
   }
   return [...ids];

@@ -62,10 +62,10 @@ const MELEE = ['Multiattack', 'Rend'];
 const hp = (state: GameState, id: string) => state.entities[id]?.hp.current ?? -1;
 
 describe('monster save actions', () => {
-  it('are on the menu after the attacks, for up to three targets', () => {
+  it('are on the menu after the attacks, with Multiattack capped at its step count', () => {
     const { actions } = system.availableActions(scene(wyrmling(), pc('p1')), 'wyrm');
     expect(actions.map((a) => a.label)).toEqual([...MELEE, 'Acid Breath']);
-    expect(actions.map((a) => a.maxTargets)).toEqual([3, undefined, 3]);
+    expect(actions.map((a) => a.maxTargets)).toEqual([2, undefined, 3]);
   });
 
   it('roll the damage once, then each target saves: full on a failure, half on a success', () => {

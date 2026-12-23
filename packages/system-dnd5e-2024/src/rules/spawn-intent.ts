@@ -131,7 +131,7 @@ export function resolveDndSpawn(
     entities,
     facts: entities.map((entity) => ({
       key: 'spawn',
-      text: `spawn: ${entity.id} (${entity.name}) ${String(entity.hp.current)}/${String(entity.hp.max)} HP, AC ${String(template.ac)}, ${attitude}`,
+      text: `spawn: ${entity.id} (${entity.name}) ${String(entity.hp.current)}/${String(entity.hp.max)} HP, AC ${String(template.ac)}, ${attitude}${proximity === 'nearby' ? ', nearby' : ''}`,
     })),
   };
 }

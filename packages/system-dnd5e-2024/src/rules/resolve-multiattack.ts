@@ -44,7 +44,7 @@ function resolveStep(
 
 /**
  * The chosen Multiattack variant, step by step on a running state. Step `i` aims at
- * `targets[i]`, or the first target when there is none for it. A step whose target is already
+ * `targets[i]`, or the last target when there is none for it. A step whose target is already
  * at 0 HP is skipped: there is no spillover onto creatures the caller did not choose. A limited
  * action records its use as it is spent, so later steps see it.
  */
@@ -64,7 +64,7 @@ export function resolveMultiattack(
   const facts: Fact[] = [];
   let running = state;
   for (const [step, action] of variant.entries()) {
-    const targetId = (request.targets[step] ?? first).entityId;
+    const targetId = (request.targets[step] ?? request.targets.at(-1) ?? first).entityId;
     if (entityOf(running, targetId).hp.current <= 0) continue;
     const actor = entityOf(running, request.actorId);
     if (!isActionAvailable(actor, action)) continue;

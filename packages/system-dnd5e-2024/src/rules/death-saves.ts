@@ -1,7 +1,8 @@
 import type { CoreEvent, Entity, EntityId, Fact, Procedure } from '@iron-scribe/engine-core';
 import { z } from 'zod';
 
-import { conditionEvents } from './conditions.js';
+import { conditionEvents, readConditions } from './conditions.js';
+import { breakHideEvents } from './hide.js';
 
 /**
  * SRD 5.2.1, "Dropping to 0 Hit Points" and "Death Saving Throws". Stored in
@@ -88,14 +89,30 @@ export function downedOutcome(
     return { events: [setDeathSaves(id, next)], facts };
   }
   if (before - hit.total > 0) return none;
-  const unconscious = conditionEvents(defender, { op: 'add', id: 'unconscious' }, immunities);
+  const revealed = breakHideEvents(defender);
+  const current = readConditions(defender);
+  const afterReveal: Entity =
+    revealed.length > 0
+      ? {
+          ...defender,
+          system: {
+            ...defender.system,
+            conditions: {
+              ids: current.ids.filter((cond) => cond !== 'invisible'),
+              exhaustion: current.exhaustion,
+            },
+            hiddenStealthDc: null,
+          },
+        }
+      : defender;
+  const unconscious = conditionEvents(afterReveal, { op: 'add', id: 'unconscious' }, immunities);
   const facts: Fact[] = [{ key: 'condition', text: `${id} unconscious` }];
   if (hit.total - before >= defender.hp.max) {
     facts.push({ key: 'dead', text: `${id} dies (massive damage)` });
     const next: DeathSaveState = { successes: 0, failures: 3, stable: false, dead: true };
-    return { events: [...unconscious, setDeathSaves(id, next)], facts };
+    return { events: [...revealed, ...unconscious, setDeathSaves(id, next)], facts };
   }
-  return { events: [...unconscious, setDeathSaves(id, FRESH_DEATH_SAVES)], facts };
+  return { events: [...revealed, ...unconscious, setDeathSaves(id, FRESH_DEATH_SAVES)], facts };
 }
 
 /**

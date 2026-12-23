@@ -11,6 +11,7 @@ import { z } from 'zod';
 import type { Catalog } from '../catalog/catalog.js';
 import { ABILITIES, Ability, type Ability as AbilityName } from '../catalog/schema.js';
 import { abilityCheck, savingThrow, skillCheck, type CheckResult } from './checks.js';
+import { PROJECT_DEFAULT_CHECK_DC } from './check-dc.js';
 import { runCombatProcedure } from './combat.js';
 import { readConditions } from './conditions.js';
 import { readCreature } from './creature.js';
@@ -53,6 +54,10 @@ const JoinProcedure = z.strictObject({
 const EngageProcedure = z.strictObject({
   kind: z.literal('engageNearby'),
 });
+const SearchProcedure = z.strictObject({
+  kind: z.literal('search'),
+  actorId: z.string(),
+});
 const CombatProcedure = z.strictObject({
   kind: z.enum(['advanceTurn', 'advanceRound', 'endEncounter']),
 });
@@ -67,6 +72,7 @@ const ProcedureInput = z.discriminatedUnion('kind', [
   RechargeProcedure,
   JoinProcedure,
   EngageProcedure,
+  SearchProcedure,
 ]);
 
 function skillAbility(catalog: Catalog, skillId: string): AbilityName {
@@ -109,6 +115,22 @@ export function runDndProcedure(
   if (input.kind === 'engageNearby') return engageNearbyHostiles(state, rng, catalog);
   if (input.kind === 'recharge') return runRecharge(state, input.actorId, rng);
   if (input.kind === 'deathSave') return runDeathSave(state, input.actorId, rng);
+  if (input.kind === 'search') {
+    const entity = actor(state, input.actorId);
+    const search = resolveSearch(state, entity, rng, catalog);
+    if (search) return search;
+    const view = readCreature(entity, catalog);
+    const result = skillCheck(rng, {
+      bonus: view.skillBonus('perception'),
+      dc: HIDE_DC,
+      conditions: readConditions(entity),
+      ability: 'wis',
+    });
+    return {
+      events: [],
+      facts: [{ key: 'check', text: `Perception ${String(result.total)} spots nobody` }],
+    };
+  }
 
   const entity = actor(state, input.actorId);
   const view = readCreature(entity, catalog);
@@ -125,7 +147,7 @@ export function runDndProcedure(
   if (input.skill === 'stealth' && input.dc === HIDE_DC && hideAllowed(state, input.actorId)) {
     return resolveHide(state, entity, rng, catalog);
   }
-  if (input.skill === 'perception') {
+  if (input.skill === 'perception' && input.dc === PROJECT_DEFAULT_CHECK_DC) {
     const search = resolveSearch(state, entity, rng, catalog);
     if (search) return search;
   }

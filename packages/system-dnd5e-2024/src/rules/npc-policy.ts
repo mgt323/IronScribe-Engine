@@ -112,14 +112,18 @@ export function chooseNpcAction(
         ? actions.filter((a) => `monster:${a.id}` === action.actionId)
         : (variants[variantIndex] ?? []);
     const first = steps[0] ?? null;
+    const multi = variantIndex !== null;
     return {
       action,
       index,
       firstStep: first,
-      multi: variantIndex !== null,
-      area: variantIndex === null && first?.kind === 'save',
-      ranged: variantIndex === null && first?.kind === 'ranged',
-      score: steps.reduce((sum, step) => sum + stepScore(step, primary, areaTargets), 0),
+      multi,
+      area: !multi && first?.kind === 'save',
+      ranged: !multi && first?.kind === 'ranged',
+      score: steps.reduce(
+        (sum, step) => sum + stepScore(step, primary, multi ? 1 : areaTargets),
+        0,
+      ),
     };
   });
   const best = [...scored].sort(
@@ -135,7 +139,13 @@ export function chooseNpcAction(
     return { ...request, targetAliases: targets.slice(0, areaTargets).map((t) => t.alias) };
   }
   const second = targets[1];
-  if (best.multi && second && best.firstStep && primary.hp <= averageDamage(best.firstStep)) {
+  if (
+    best.multi &&
+    (best.action.maxTargets ?? 1) >= 2 &&
+    second &&
+    best.firstStep &&
+    primary.hp <= averageDamage(best.firstStep)
+  ) {
     return { ...request, targetAliases: [primary.alias, second.alias] };
   }
   return request;

@@ -31,7 +31,9 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
 - Menu: `weapon:<id>` for each carried weapon, then character spells (below); `monster:<actionId>` for each
   melee or ranged monster attack, with Multiattack variants first when
   `expandMultiattackVariants` accepts them (see 7B.3 below), then supported
-  monster save actions. Targets are other engaged creatures above 0 HP.
+  monster save actions. Targets are other engaged creatures above 0 HP (plus
+  living downed allies when the actor can cast a healing spell; non-healing
+  actions restrict to standing aliases via `validTargets`).
   Incapacitated creatures (including paralyzed, stunned, unconscious) offer nothing
 - `resolve` is `resolveAction` (`resolve-action.ts`), the one dispatcher: weapon and monster attacks,
   Multiattack, monster save actions, character spells. An attack rolls to hit, then damage, then
@@ -50,11 +52,13 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
   player, spawn order). Procedures `advanceTurn`, `advanceRound`, `endEncounter`
   are dice-free. `nextCombatStep` has NPCs follow `chooseNpcAction` (`npc-policy.ts`); null means the player is up or combat is suspended (player down,
   hostiles alive). `endEncounter` only when no living engaged hostile remains.
-  A nearby hostile is pulled in (`engageNearby`) before that check, rolls
-  initiative, and is inserted into the order: the current turn stays put, and
-  anyone inserted earlier in the round is marked acted. `afterSpawn` does the
-  same for an engaged reinforcement (`joinEncounter`). A `templateRef` already
-  in the order keeps that roll
+  A nearby hostile is pulled in (`engageNearby`) on round 2+ or once no engaged
+  hostile remains (never for a `dead` or `suspended` hero), rolls initiative, and
+  is inserted into the order: the current turn stays put, and anyone inserted
+  earlier in the round is marked acted. `afterSpawn` does the same for an engaged
+  reinforcement (`joinEncounter`). A `templateRef` already in the order keeps that
+  roll. Both `rollInitiative` and `joinEncounter` share `initiativeStats` /
+  `rollGroupInitiative` (including Exhaustion penalties)
 - `resolveSpawn` priority: exact id/name, `DEFAULT_MONSTER_VARIANTS` (an Iron
   Scribe UX policy, not SRD), then `catalog.monsters.find`. A spawn during an
   encounter is a reinforcement (`proximity` `nearby` waits to be engaged).

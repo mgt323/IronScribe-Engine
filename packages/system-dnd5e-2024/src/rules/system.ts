@@ -44,5 +44,6 @@ export function createDnd5eSystem(options: { catalog: Catalog }): RuleSystem {
     turnEnd: (state, actorId) => dndTurnEnd(state, actorId),
     playerTurnProcedure: (state, actorId) => dndPlayerTurnProcedure(state, actorId),
     isActorDefeated: (state, actorId) => isDead(state.entities[actorId]),
+    isHostile: (state, entityId) => state.entities[entityId]?.system['attitude'] === 'hostile',
   };
 }

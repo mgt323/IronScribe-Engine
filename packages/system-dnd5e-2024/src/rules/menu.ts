@@ -10,17 +10,31 @@ import type { Catalog } from '../catalog/catalog.js';
 import { readMonsterSnapshot } from '../catalog/spawn.js';
 import { readCharacter } from './character.js';
 import { isIncapacitated, readConditions } from './conditions.js';
+import { isDead } from './death-saves.js';
 import { expandMultiattackVariants, variantActionId, variantLabel } from './multiattack.js';
 import { isSupportedSaveAction } from './resolve-save.js';
 import { castableSpells, SPELL_PREFIX, spellMaxTargets } from './spell-data.js';
 import { isActionAvailable } from './usage.js';
 
-function targetsOf(state: GameState, actorId: string): ActionMenu['targets'] {
+function isDownedLivingAlly(entity: Entity): boolean {
+  return (
+    entity.hp.current === 0 &&
+    !isDead(entity) &&
+    (entity.system['character'] !== undefined || entity.system['attitude'] === 'friendly')
+  );
+}
+
+function targetsOf(
+  state: GameState,
+  actorId: string,
+  includeDownedAllies: boolean,
+): ActionMenu['targets'] {
   return state.spawnOrder
     .filter((id) => {
       if (id === actorId) return false;
       const entity = state.entities[id];
-      return entity?.proximity === 'engaged' && entity.hp.current > 0;
+      if (entity?.proximity !== 'engaged') return false;
+      return entity.hp.current > 0 || (includeDownedAllies && isDownedLivingAlly(entity));
     })
     .map((id, index) => ({
       alias: `T${String(index + 1)}`,
@@ -29,31 +43,48 @@ function targetsOf(state: GameState, actorId: string): ActionMenu['targets'] {
     }));
 }
 
-type Entry = Pick<MenuAction, 'actionId' | 'label' | 'needsTarget' | 'maxTargets'>;
+type Entry = Pick<MenuAction, 'actionId' | 'label' | 'needsTarget' | 'maxTargets' | 'validTargets'>;
 
 function numbered(entries: readonly Entry[]): MenuAction[] {
-  return entries.map(({ maxTargets, ...entry }, index) => ({
+  return entries.map(({ maxTargets, validTargets, ...entry }, index) => ({
     alias: `A${String(index + 1)}`,
     ...entry,
     ...(maxTargets !== undefined && maxTargets > 1 ? { maxTargets } : {}),
+    ...(validTargets !== undefined ? { validTargets } : {}),
   }));
 }
 
-function weaponEntries(actor: Entity, catalog: Catalog): Entry[] {
+function weaponEntries(actor: Entity, catalog: Catalog, validTargets?: readonly string[]): Entry[] {
   return readCharacter(actor).weapons.map((id) => {
     const weapon = catalog.weapons.get(id);
     if (!weapon) throw new Error(`unknown weapon: ${id}`);
-    return { actionId: `weapon:${id}`, label: weapon.name, needsTarget: true };
+    return {
+      actionId: `weapon:${id}`,
+      label: weapon.name,
+      needsTarget: true,
+      ...(validTargets !== undefined ? { validTargets } : {}),
+    };
   });
 }
 
 /** Spells with a rules effect. Healing can target the caster (`:self`) or someone else. */
-function spellEntries(actor: Entity, catalog: Catalog, hasOthers: boolean): Entry[] {
+function spellEntries(
+  actor: Entity,
+  catalog: Catalog,
+  hasOthers: boolean,
+  standingTargets?: readonly string[],
+): Entry[] {
   return castableSpells(actor, catalog).flatMap((spell): Entry[] => {
     const id = `${SPELL_PREFIX}${spell.id}`;
     if (spell.heal === null) {
       return [
-        { actionId: id, label: spell.name, needsTarget: true, maxTargets: spellMaxTargets(spell) },
+        {
+          actionId: id,
+          label: spell.name,
+          needsTarget: true,
+          maxTargets: spellMaxTargets(spell),
+          ...(standingTargets !== undefined ? { validTargets: standingTargets } : {}),
+        },
       ];
     }
     const self: Entry = {
@@ -87,7 +118,7 @@ function monsterEntries(actor: Entity): Entry[] {
       actionId: variantActionId(index),
       label: variants.length === 1 ? 'Multiattack' : `Multiattack (${variantLabel(variant)})`,
       needsTarget: true,
-      maxTargets: 3,
+      maxTargets: Math.min(3, variant.length),
     })),
   );
   return entries;
@@ -97,14 +128,23 @@ function monsterEntries(actor: Entity): Entry[] {
 export function buildMenu(state: GameState, actorId: string, catalog: Catalog): ActionMenu {
   const actor = state.entities[actorId];
   if (!actor) throw new EngineError('unknown_entity', `Unknown entity: ${actorId}`);
-  const targets = targetsOf(state, actorId);
-  if (actor.hp.current <= 0 || isIncapacitated(readConditions(actor))) {
+  const canAct = actor.hp.current > 0 && !isIncapacitated(readConditions(actor));
+  const hasHeal =
+    canAct &&
+    actor.system['character'] !== undefined &&
+    castableSpells(actor, catalog).some((spell) => spell.heal !== null);
+  const targets = targetsOf(state, actorId, hasHeal);
+  if (!canAct) {
     return { actions: [], targets };
   }
   if (actor.system['character'] !== undefined) {
+    const standing = targets
+      .filter((t) => (state.entities[t.entityId]?.hp.current ?? 0) > 0)
+      .map((t) => t.alias);
+    const standingTargets = standing.length < targets.length ? standing : undefined;
     const entries = [
-      ...weaponEntries(actor, catalog),
-      ...spellEntries(actor, catalog, targets.length > 0),
+      ...weaponEntries(actor, catalog, standingTargets),
+      ...spellEntries(actor, catalog, targets.length > 0, standingTargets),
     ];
     return { actions: numbered(entries), targets };
   }

@@ -1,4 +1,4 @@
-import { resolveRollMode, rollD20, type Rng } from '@iron-scribe/dice';
+import type { Rng } from '@iron-scribe/dice';
 import {
   applyEvents,
   EngineError,
@@ -10,9 +10,13 @@ import {
 
 import type { Catalog } from '../catalog/catalog.js';
 import { readEncounter } from './combat.js';
-import { readConditions, rollEffects } from './conditions.js';
 import { readCreature } from './creature.js';
-import type { EncounterOrderEntry, EncounterState } from './initiative.js';
+import {
+  initiativeStats,
+  rollGroupInitiative,
+  type EncounterOrderEntry,
+  type EncounterState,
+} from './initiative.js';
 
 interface Rank {
   readonly entityId: string;
@@ -91,17 +95,10 @@ export function joinEncounter(
     const pending = group ? rolled.get(group) : undefined;
     if (pending) return rankOf(state, entity, pending.total, pending.mode, true, catalog);
     const mates = group ? joining.filter((other) => other.templateRef === group) : [entity];
-    const mode = resolveRollMode({
-      advantage: mates.every(
-        (mate) => rollEffects({ kind: 'initiative', conditions: readConditions(mate) }).advantage,
-      ),
-      disadvantage: mates.some(
-        (mate) =>
-          rollEffects({ kind: 'initiative', conditions: readConditions(mate) }).disadvantage,
-      ),
-    });
-    const bonus = readCreature(entity, catalog).initiativeBonus;
-    const result = { total: rollD20(rng, { mode, modifier: bonus }).total, mode };
+    const result = rollGroupInitiative(
+      rng,
+      mates.map((mate) => initiativeStats(mate, catalog)),
+    );
     if (group) rolled.set(group, result);
     return rankOf(state, entity, result.total, result.mode, true, catalog);
   });

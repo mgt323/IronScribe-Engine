@@ -92,7 +92,10 @@ export function dndNextCombatStep(
 ): CombatStep | null {
   const encounter = readEncounter(state);
   if (!encounter) return null;
-  if (state.spawnOrder.some((id) => nearbyHostile(state.entities[id]))) {
+  const phase = combatPhase(state, playerId);
+  if (phase === 'dead' || phase === 'suspended') return null;
+  const nearbyCanJoin = encounter.round >= 2 || !hasLivingHostiles(state);
+  if (nearbyCanJoin && state.spawnOrder.some((id) => nearbyHostile(state.entities[id]))) {
     return {
       kind: 'procedure',
       label: 'Nearby hostiles join',
@@ -102,8 +105,6 @@ export function dndNextCombatStep(
   if (!hasLivingHostiles(state)) {
     return { kind: 'procedure', label: 'End of combat', procedure: { kind: 'endEncounter' } };
   }
-  const phase = combatPhase(state, playerId);
-  if (phase === 'dead' || phase === 'suspended') return null;
   if (encounter.turnIndex >= encounter.order.length) {
     return {
       kind: 'procedure',
