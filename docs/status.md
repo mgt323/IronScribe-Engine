@@ -316,3 +316,18 @@ Scope record: `docs/stage-7-encounters.md`.
 - Hide (SRD 5.2.1) is a Dexterity (Stealth) check vs DC 15, legal before combat or when `canHide` or a non-empty `unawareOf` is set (cover and obscurement are Stage 8). Success grants Invisible and stores the total on `hiddenStealthDc`, unless an opponent's Passive Perception meets it. An attack roll, a verbal spell, or a Search (Perception vs that total) ends it. Surprised creatures have Disadvantage on initiative, Invisible creatures have Advantage, and both together are a normal roll. `encounterStart` surprises opponents below the Hide total and anyone listed in `unawareOf`
 - Eval: `flow-reinforcement-joins` replaces the old mid-combat refusal. Oracle eval 100% on the 7A and 7B suites, 0 invariant violations. Live model eval not rerun
 - Known bugs, edge cases, and Stage 8 readiness notes are tracked in [stage-7-audit.md](stage-7-audit.md) (no fixes applied yet)
+
+## Stage 7C eval (live)
+
+- `apps/cli/eval/stage-7c/` (`eval:7c`): 33 cases in `narration` (6), `spawn` (8), `scene` (9), `hide` (8), `e2e` (2); flags in `--help`. Reuses the 7A and 7B `lib/`. Oracle: 100% (33/33 runs, 0 invariant violations)
+- Live runs on disk (3 runs each, 95 counted, 4 skipped; `hide-spotted-by-passive-perception` skipped once per model, 1 narration case skipped across all runs; 0 schema errors):
+  - `eval-stage7c.json` (`koboldcpp/gemma-4-26B-A4B-it-qat-uncensored-heretic-UDmerge-Q4_K_XXL`): 96.8% pass (100% goalPass, `spawn-garbled-reply-not-guessed` 0/3), **3 invariant violations** (in 3 cases). Behavior: spawn/attitude/proximity/restraint/stealth/action/target all 100%. Narration (soft): grounding 99.6%, `outcome` 64.9%, `hurt` 89%, `attackers` 99.2%, `noMechanics` 100%, `innerState` 96.5%, `nearbyAbsent` 70%, `hideTruth` 96.2%, `hideShown` 100%. Latency p50 4.3 s, p95 5.2 s
+  - `eval-stage7c-mistral.json` (`koboldcpp/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated-llamacppfixed.i1-Q4_K_M`): 96.8% pass (0 invariant violations; `spawn-ambiguous-slot-asks-then-resumes` 0/3). Behavior: attitude 16.7%, restraint 83.3%, rest 100%. Narration: grounding 100%, `outcome` 75.2%, `hurt` 97.8%, `nearbyAbsent` 72.5%, `innerState` 100%, `hideTruth` 61.5%. Latency p50 14.1 s, p95 17.0 s
+  - `eval-stage7c-ms3_2.json` (`koboldcpp/MS3.2-The-Omega-Directive-24B-Unslop-v2.0.i1-Q4_K_M`): 96.8% pass (0 invariant violations; `spawn-ambiguous-slot-asks-then-resumes` 0/3). Behavior: attitude 83.3%, restraint 83.3%, rest 100%. Narration: grounding 99.5%, `outcome` 64.8%, `hurt` 92.2%, `nearbyAbsent` 24%, `innerState` 99.5%, `hideTruth` 86.5%. Latency p50 14.8 s, p95 18.7 s
+  - `eval-stage7c-qwen.json` (`koboldcpp/Huihui-Qwen3.8-27B-abliterated-UD-IQ4_XS`): 96.8% pass (0 invariant violations; `spawn-mixed-three-kinds` 0/3). Behavior: spawn 80%, rest 100%. Narration: grounding 99.1%, `outcome` 82.9%, `hurt` 93.5%, `nearbyAbsent` 71.9%, `innerState` 100%, `hideTruth` 76.9%. Latency p50 11.3 s, p95 12.4 s
+- Finding: `narr-unspawned-creature-ignored` skips across models because decorative creatures in prose ("a huge wolf circles behind it") are read as new spawns; `narr-recalled-creatures-not-shown` covers the grounding goal
+- Finding: a reply to an ambiguous dragon must name an offered candidate (the first ten catalog matches are adult dragons): "the young red dragon" is not offered, so it is read as a fresh turn
+
+## Sneak Attack
+
+- `rogueLevel` on `Character` (wired to `1` in CLI `defaultAdventurerSheet`); Sneak Attack in `sneak-attack.ts` with tests (advantage, ally, disadvantage, once per turn, scaling)

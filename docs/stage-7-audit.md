@@ -1,28 +1,29 @@
 # Stage 7 Audit: Bugs, Priorities & Readiness Report
 
-Generated from a read-only audit of branch `stage-7c-awareness` at commit `97fcc14`.
+Generated from an audit of branch `stage-7c-awareness` (base commit `97fcc14`, updated against `802f091` plus uncommitted Stage 7C eval suite, live eval runs, and Sneak Attack).
 This document records verified gaps, bugs, and architectural risks **without fixing them yet**.
 
 ## Baseline Verification
 
-- `pnpm check` (Prettier, ESLint, `tsc -b`, Vitest): **PASS** — 52 test files, 425 tests.
+- `pnpm check` (Prettier, ESLint, `tsc -b`, Vitest): **PASS** — 53 test files, 435 tests (includes 10 new tests in `sneak-attack.test.ts`).
 - `pnpm --filter @iron-scribe/cli eval:7a -- --provider oracle`: **PASS 100%** (25/25 cases, 0 invariant violations).
 - `pnpm --filter @iron-scribe/cli eval:7b -- --provider oracle`: **PASS 100%** (26/26 cases, 0 invariant violations; oracle target accuracy 66.7% [2/3]).
-- Live-model evals: **not rerun** since Stage 7B (none run for 7C.1, 7C.2, or 7C.3).
+- `pnpm --filter @iron-scribe/cli eval:7c -- --provider oracle`: **PASS 100%** (33/33 cases, 0 invariant violations).
+- Live-model evals: Stage 7C (`eval:7c`, 3 runs each, 95 counted / 4 skipped, 0 schema errors) has been run against 4 local models (`eval-stage7c.json`, `eval-stage7c-qwen.json`, `eval-stage7c-mistral.json`, `eval-stage7c-ms3_2.json`), all at **96.8% pass**. Only `eval-stage7c.json` (Gemma) reports invariant violations (3 violations, all on `spawn-garbled-reply-not-guessed` 0/3; see verification below).
 - `.cursor/plans/` is gitignored (commit `6902b70`) and not present in the repo.
 
 ## Stage 7 Completion Matrix
 
-| Sub-stage | Checklist Area                                                                                                                                    | Status                 | Notes                                                                                                                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **7A**    | Initiative, group init, ties, turn/round progression, `MAX_COMBAT_STEPS`                                                                          | Done                   | `initiative.ts`, `combat.ts`, `orchestrator/src/combat.ts`                                                                                                                                      |
-| **7A**    | Suspended vs. ended encounter, `DEFAULT_MONSTER_VARIANTS`, `npc_attack` facts                                                                     | Done                   | `combat.ts`, `overrides.ts`                                                                                                                                                                     |
-| **7B.1**  | Death saves, Exhaustion `-2*level`, raw Nat 1/20, massive damage, Exhaustion 6 death, solo `1d4`h recovery, dying turn, `dead` terminal           | Done (slash-cmd gap)   | Slash commands bypass `isActorDefeated` (P0-4)                                                                                                                                                  |
-| **7B.2**  | Multi-target menu/schema, shared dispatcher, spells, slots, Magic Missile per-dart, save actions (`onSuccess: 'other'` excluded), Sorcerer preset | Partially Done         | Downed allies cannot be targeted for healing via menu (P0-3); monster Spellcasting, upcasting, and save-induced conditions deferred                                                             |
-| **7B.3**  | Multiattack variants, Hydra Multiple Heads, recharge procedure, NPC tactical policy                                                               | Done (with bugs)       | Split-target fallback & save-step scoring bugs (P1-2)                                                                                                                                           |
-| **7C.1**  | Narration grounding, display-name outcomes, `Fact.source`/`targetIds` attribution, `--hp` flag                                                    | Done (with edge cases) | `nearby` omitted from narration scene; 0-damage immunity marks hero harmed (P1-3)                                                                                                               |
-| **7C.2**  | Mixed-group 3-slot spawn schema, stored clarify queue, candidate matching                                                                         | Done (with bugs)       | Half-filled slot validation bypass (P0-2); stale `pending` queue across commands (P0-5)                                                                                                         |
-| **7C.3**  | `proximity: engaged \| nearby \| gone`, reinforcements (`joinEncounter`), `engageNearby`, Hide/Search/Surprise                                    | Partially Done         | No `.present` property remains on `Entity`, but `engageNearby` breaks `nearby` waiting & dead/suspended guards (P0-1); reinforcement init drops Exhaustion (P1-1); no 7C eval suite or live run |
+| Sub-stage | Checklist Area                                                                                                                                    | Status                 | Notes                                                                                                                                                                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **7A**    | Initiative, group init, ties, turn/round progression, `MAX_COMBAT_STEPS`                                                                          | Done                   | `initiative.ts`, `combat.ts`, `orchestrator/src/combat.ts`                                                                                                                                                                                                |
+| **7A**    | Suspended vs. ended encounter, `DEFAULT_MONSTER_VARIANTS`, `npc_attack` facts                                                                     | Done                   | `combat.ts`, `overrides.ts`                                                                                                                                                                                                                               |
+| **7B.1**  | Death saves, Exhaustion `-2*level`, raw Nat 1/20, massive damage, Exhaustion 6 death, solo `1d4`h recovery, dying turn, `dead` terminal           | Done (slash-cmd gap)   | Slash commands bypass `isActorDefeated` (P0-4)                                                                                                                                                                                                            |
+| **7B.2**  | Multi-target menu/schema, shared dispatcher, spells, slots, Magic Missile per-dart, save actions (`onSuccess: 'other'` excluded), Sorcerer preset | Partially Done         | Downed allies cannot be targeted for healing via menu (P0-3); monster Spellcasting, upcasting, and save-induced conditions deferred                                                                                                                       |
+| **7B.3**  | Multiattack variants, Hydra Multiple Heads, recharge procedure, NPC tactical policy                                                               | Done (with bugs)       | Split-target fallback & save-step scoring bugs (P1-2)                                                                                                                                                                                                     |
+| **7C.1**  | Narration grounding, display-name outcomes, `Fact.source`/`targetIds` attribution, `--hp` flag                                                    | Done (with edge cases) | `nearby` omitted from narration scene; 0-damage immunity marks hero harmed (P1-3)                                                                                                                                                                         |
+| **7C.2**  | Mixed-group 3-slot spawn schema, stored clarify queue, candidate matching                                                                         | Done (with bugs)       | Half-filled slot validation bypass (P0-2); stale `pending` queue across commands (P0-5)                                                                                                                                                                   |
+| **7C.3**  | `proximity: engaged \| nearby \| gone`, reinforcements (`joinEncounter`), `engageNearby`, Hide/Search/Surprise                                    | Partially Done         | No `.present` property remains on `Entity`, but `engageNearby` breaks `nearby` waiting & dead/suspended guards (P0-1); reinforcement init drops Exhaustion (P1-1); `eval:7c` suite (33 cases) + 4 live runs added (`eval-stage7c.json` stale — see below) |
 
 ---
 
@@ -114,7 +115,7 @@ This document records verified gaps, bugs, and architectural risks **without fix
 ### P1-7: Deferred Stage 7B rules
 
 - **Files:** `packages/system-dnd5e-2024/src/rules/menu.ts`, `packages/system-dnd5e-2024/src/rules/resolve-save.ts`, `packages/system-dnd5e-2024/src/rules/spells.ts` (lines 45–50).
-- **Issue:** Monster Spellcasting (including Multiattack choices naming a spell), save-induced conditions (Grappled, Restrained, Poisoned, Frightened), upcasting, and class features (Sneak Attack, Innate Sorcery) are not yet implemented. Note `dartAllocation` produces `''` if `darts > 3` with 3 targets (relevant once Magic Missile upcasting is added).
+- **Issue:** Monster Spellcasting (including Multiattack choices naming a spell), save-induced conditions (Grappled, Restrained, Poisoned, Frightened), upcasting, and remaining class features (Innate Sorcery; **Sneak Attack is now implemented** in `packages/system-dnd5e-2024/src/rules/sneak-attack.ts` with `Character.rogueLevel` wired to `1` in `apps/cli/src/archetypes.ts`) are not yet implemented. Note `dartAllocation` produces `''` if `darts > 3` with 3 targets (relevant once Magic Missile upcasting is added).
 
 ### P1-8: Stage 8 Readiness (Core Rules & Action Economy)
 
@@ -146,12 +147,25 @@ High-friction assumptions to address before building a Web UI:
 
 ### P2-2: Test & Eval Coverage Gaps
 
-- **No Stage 7C eval suite or live-model run:** Missing end-to-end evals and CLI/orchestrator integration tests for `nearby` proximity spawns, Hide -> Surprise initiative Disadvantage -> attack-breaks-Hide, Search, and multi-slot clarification chains over real D&D rules.
+- **Stage 7C eval suite & integration tests:** `apps/cli/eval/stage-7c/` (33 cases) and 4 live-model runs now cover `nearby` proximity spawns, Hide -> Surprise -> attack-breaks-Hide, Search, and multi-slot clarification chains end to end (oracle 100%, 0 invariant violations). Still missing: deterministic Vitest CLI/orchestrator integration tests for those flows, and `narr-unspawned-creature-ignored` currently skips across all 4 live models because prose creatures are read as new spawns.
 - **Eval harness bugs:**
   - `apps/cli/eval/stage-7a/lib/soft.mjs` (lines 30–34, 88) checks every turn's narration against the **final** `ctx.state()` and includes `nearby`/`gone` entities, masking early hallucinations.
   - `apps/cli/eval/stage-7b/lib/audit.mjs` (line 44) flags any `npc_attack` during a dying hero's turn as `'a hostile attacked a dying hero'`, even when a hostile legally attacks a conscious friendly ally.
 - **Missing unit tests:** Half-filled spawn slots with `query: null`; `runAction`/`runSpawn`/`runProcedureTurn` when `isActorDefeated`; `/undo` clearing `pending`; `joinEncounter` with Exhaustion; `heroUnharmed` on 0-damage immunity; `runAction` with `targetAlias: null` and non-empty `targetAliases` (`orchestrator.ts` line 256).
 - **Minor state-sync nit:** `ctx.memory.lastTargetId` (`orchestrator.ts` line 45) is not reverted on `undoTurn`, `redoTurn`, or error rollback.
+
+---
+
+## Stage 7C Live Eval Audit — `eval-stage7c.json` Invariant Violations
+
+- **Observation:** `eval-stage7c.json` (`koboldcpp/gemma-4-26B-A4B-it-qat-uncensored-heretic-UDmerge-Q4_K_XXL`, 3 runs, 95 counted, 4 skipped) reports `pass: 96.8%`, `goalPass: 100%`, `invariantViolations: 3`, and `casesWithViolations: 3`. The only failing case is `spawn-garbled-reply-not-guessed` (`runs: 3, pass: 0`).
+  - Note on metric naming: in `apps/cli/eval/stage-7a/lib/report.mjs` (line 49), `casesWithViolations` counts **runs** with violations (`rows.filter((r) => r.invariants.length).length`), not distinct case IDs. All 3 violations occurred in the 3 runs of `spawn-garbled-reply-not-guessed` (1 violation per run); every other case passed 100%.
+- **Verification against current code & timestamps:**
+  - `behavior.restraint` in `eval-stage7c.json` is `18/18` (`100%`), which includes all 3 runs of `spawn-garbled-reply-not-guessed` (7 restraint checks/run × 3 runs − 3 skipped `narr-unspawned-creature-ignored` = 18). That confirms on all 3 runs `kindsInScene` stayed empty and Turn 2 had `commits.length === 0`.
+  - File timestamps show `eval-stage7c.json` was written at `2026-11-08 11:19:29`, **3 minutes before** `apps/cli/eval/stage-7c/lib/audit.mjs` (`11:22:57`) and `apps/cli/eval/stage-7c/cases/spawn.mjs` (`11:22:58`) were last modified.
+  - All subsequent runs against the updated `audit.mjs` and `spawn.mjs` — `eval-stage7c-qwen.json`, `eval-stage7c-mistral.json`, `eval-stage7c-ms3_2.json`, and `eval:7c -- --provider oracle` — report **0 invariant violations** and **100% pass** on `spawn-garbled-reply-not-guessed`.
+  - Auditing the current `audit.mjs` (7A + 7B + 7C) and `packages/orchestrator/src/orchestrator.ts` confirms no invariant check can fire on a 2-turn `spawn-garbled-reply-not-guessed` run where Turn 1 returns `clarify` and Turn 2 has `commits.length === 0`, empty scene, and no narration (barring `turn.calls > 8`, which contradicts `callsPerTurn: 2.67`, `repairsPerTurn: 0.01`, `schemaErrors: 0`).
+- **Status:** Because `eval-stage7c.json` is a `--summary` JSON without an `--out` `.jsonl` trace, the exact 11:19 violation message is not preserved on disk. The evidence indicates `eval-stage7c.json` is a **stale pre-11:22 artifact**, not an active engine invariant bug. **Action:** rerun `eval:7c` on Gemma against the current `audit.mjs`/`spawn.mjs` to confirm 0 invariant violations (and update `docs/status.md` accordingly, including changing "(in 3 cases)" to "(3 runs of `spawn-garbled-reply-not-guessed`)" if kept).
 
 ---
 
@@ -161,4 +175,4 @@ Before starting Stage 8 (Core Rules & Action Economy), execute a short Stage 7 h
 
 1. Fix **P0-1 through P0-5** with regression tests.
 2. Fix **P1-1 through P1-5** (especially reinforcement Exhaustion, split-target Multiattack fallback, `dealDamage` 0-damage `hp` fact / `nearby` narration, and `hide.ts` `engaged` scoping).
-3. Add Stage 7C eval cases (Hide/Surprise, `nearby` spawns) and run a live-model eval baseline.
+3. Rerun `eval:7c` on Gemma to replace the stale `eval-stage7c.json`, and re-baseline live evals after the hardening fixes.
