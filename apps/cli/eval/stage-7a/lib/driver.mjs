@@ -22,6 +22,9 @@ export function snapshot(engine) {
     present: Object.fromEntries(
       Object.entries(s.entities).map(([id, e]) => [id, e.proximity === 'engaged']),
     ),
+    engaged: Object.values(s.entities)
+      .filter((e) => e.proximity === 'engaged')
+      .map((e) => e.name),
     hostiles: Object.values(s.entities).filter(
       (e) =>
         e.proximity === 'engaged' &&
