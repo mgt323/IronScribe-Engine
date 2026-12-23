@@ -11,6 +11,17 @@
   content. Daggerheart is a later second system in a separate data package.
 - Version 1: theater-of-the-mind, single player. UI language: **English**.
 
+## Commands requiring `BypassSandbox: true`
+
+The following commands are already approved by `unsandboxed(...)` in `.gemini/settings.json`. Call them straight away from `BypassSandbox: true` (don't run them in the sandbox first and don't assume in advance that local ports are not available):
+
+- `pnpm --filter @iron-scribe/cli eval:*`
+- `pnpm --filter @iron-scribe/llm eval*`
+- `pnpm --filter @iron-scribe/system-dnd5e-2024 srd:import*`
+- `pnpm play*`
+- `node apps/cli/eval/*`
+- `node packages/llm/bin/eval*`
+
 ## Architecture
 
 ```
