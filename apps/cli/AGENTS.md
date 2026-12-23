@@ -65,6 +65,25 @@ a name and a backstory. It does not draft scores, hit points, or gear.
   pnpm --filter @iron-scribe/cli eval:7b -- --url http://127.0.0.1:5001 --runs 3 --out 7b.jsonl --summary 7b.json
   ```
 
+- `eval/stage-7c/run.mjs` is the Stage 7C live eval (`pnpm --filter @iron-scribe/cli eval:7c -- <flags>`). Same three
+  layers and flags as 7A and 7B, built on their `lib/`. 33 cases in `narration` (7C.1: scene list is engaged only,
+  outcome lines labelled apart, "unharmed" needs evidence, memory and unspawned creatures stay out), `spawn` (7C.2:
+  mixed groups, cap of 10 all-or-nothing, ambiguous slot asks once and resumes without the intent model, a vague reply
+  is never guessed, per-slot nearby), `scene` (7C.3 proximity: nearby not targetable or ordered, gone leaves, nearby
+  hostile pulled in, reinforcements keep the turn and share a template roll), `hide` (Hide is a DC 15 Stealth check
+  before combat or with `canHide` / `unawareOf`, refused in plain combat, Passive Perception spots, Search ends it,
+  surprise and Invisible on initiative, an attack ends Hide) and `e2e` (hide, open the fight, reinforcement, play it
+  out). 7C audit adds: only engaged creatures act, are targeted or sit in the order, initiative covers every engaged
+  living creature, the narration scene list matches proximity, Outcome lines match the facts, Hide state and Invisible
+  move together, a spawn turn adds at most 10. Model metrics: spawn kinds and counts, attitude, engaged vs nearby,
+  restraint, Hide as a Stealth check. Soft probes add `nearbyAbsent`, `innerState`, `hideTruth`, `hideShown`. Cases
+  that need a particular roll retry and skip when it never comes. Run `--provider oracle` first.
+
+  ```bash
+  pnpm --filter @iron-scribe/cli build
+  pnpm --filter @iron-scribe/cli eval:7c -- --url http://127.0.0.1:5001 --runs 3 --out 7c.jsonl --summary 7c.json
+  ```
+
 ## Archetypes and spells (7B.2)
 
 `src/archetypes.ts`: `ARCHETYPES`, `defaultSheet(archetype)`, `SORCERER_ALLOWLIST` (fire-bolt,
