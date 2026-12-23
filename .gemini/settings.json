@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "unsandboxed(pnpm --filter @iron-scribe/cli eval:*)",
+      "unsandboxed(pnpm --filter @iron-scribe/llm eval*)",
+      "unsandboxed(pnpm --filter @iron-scribe/system-dnd5e-2024 srd:import*)",
+      "unsandboxed(pnpm play*)",
+      "unsandboxed(node apps/cli/eval/*)",
+      "unsandboxed(node packages/llm/bin/eval*)"
+    ]
+  }
+}
