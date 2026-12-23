@@ -97,15 +97,19 @@ function refineSpawnSlots(slots: readonly SpawnSlotInput[], ctx: z.RefinementCtx
   let seenEmpty = false;
   let total = 0;
   for (const slot of slots) {
-    const filled = slot.query !== null;
-    const complete = slot.count !== null && slot.attitude !== null;
+    const anySet =
+      slot.query !== null ||
+      slot.count !== null ||
+      slot.attitude !== null ||
+      slot.proximity !== null;
+    const complete = slot.query !== null && slot.count !== null && slot.attitude !== null;
     const blank = typeof slot.query === 'string' && slot.query.trim() === '';
-    if (filled !== complete || blank) {
+    if ((anySet && !complete) || blank) {
       issue(ctx, 'spawn needs a query, a count from 1 to 10, and an attitude');
     }
-    if (filled && seenEmpty) issue(ctx, 'spawn slots must be filled in order');
-    if (!filled) seenEmpty = true;
-    if (filled && typeof slot.count === 'number') total += slot.count;
+    if (anySet && seenEmpty) issue(ctx, 'spawn slots must be filled in order');
+    if (!anySet) seenEmpty = true;
+    if (complete && typeof slot.count === 'number') total += slot.count;
   }
   if (total > 10) issue(ctx, 'a turn can spawn at most 10 creatures');
 }
@@ -181,6 +185,10 @@ export function buildDecisionSchema(menu: ActionMenu): z.ZodType<ActionDecision>
       }
       if (action.needsTarget && aliases.length > (action.maxTargets ?? 1)) {
         issue(ctx, `this action takes at most ${String(action.maxTargets ?? 1)} target(s)`);
+      }
+      if (action.validTargets !== undefined) {
+        const bad = aliases.find((alias) => !action.validTargets?.includes(alias));
+        if (bad !== undefined) issue(ctx, `${action.alias} cannot target ${bad}`);
       }
     });
 }

@@ -199,6 +199,10 @@ export function createOrchestrator(options: {
     const snapBefore = engine.snapshot();
     const rngBefore = engine.state.rng;
     try {
+      pending = null;
+      if (system.isActorDefeated?.(engine.state, actorId)) {
+        return record(draftOf(input, [], [], [], [], rngBefore, 'none', null), null, null);
+      }
       const applied = apply();
       if (applied.clarification) {
         return record(
@@ -253,10 +257,16 @@ export function createOrchestrator(options: {
           const dying = system.playerTurnProcedure?.(engine.state, actorId) ?? null;
           const facts = dying
             ? runDyingTurn(engine, system, actorId, dying)
-            : runPlayerTurn(engine, system, actorId, request.targetAlias !== null, () => {
-                const bound = rebindRequest(engine, request, menuBefore);
-                return bound === null ? [] : [...engine.perform(bound).facts];
-              });
+            : runPlayerTurn(
+                engine,
+                system,
+                actorId,
+                request.targetAlias !== null || (request.targetAliases?.length ?? 0) > 0,
+                () => {
+                  const bound = rebindRequest(engine, request, menuBefore);
+                  return bound === null ? [] : [...engine.perform(bound).facts];
+                },
+              );
           return { commits: engine.commits.slice(started), facts, clarification: null };
         },
         run,
@@ -277,6 +287,7 @@ export function createOrchestrator(options: {
     undoTurn() {
       const entry = undoStack.at(-1);
       if (!entry) throw new EngineError('nothing_to_undo', 'Nothing to undo');
+      pending = null;
       engine.restore(entry.snapshotBefore);
       undoStack = undoStack.slice(0, -1);
       redoStack = [...redoStack, entry];
@@ -284,6 +295,7 @@ export function createOrchestrator(options: {
     redoTurn() {
       const entry = redoStack.at(-1);
       if (!entry) throw new EngineError('nothing_to_redo', 'Nothing to redo');
+      pending = null;
       engine.restore(entry.snapshotAfter);
       redoStack = redoStack.slice(0, -1);
       undoStack = [...undoStack, entry];

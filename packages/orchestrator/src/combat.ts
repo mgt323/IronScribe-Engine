@@ -19,6 +19,7 @@ function npcFacts(
   facts: readonly Fact[],
   source: EntityId,
   targetIds: readonly EntityId[],
+  hostile: boolean,
 ): Fact[] {
   return facts.map((fact) => ({
     ...(fact.key === 'attack'
@@ -26,6 +27,7 @@ function npcFacts(
       : fact),
     source,
     targetIds,
+    hostile,
   }));
 }
 
@@ -61,8 +63,9 @@ export function advanceCombatUntilPlayer(
     }
     const name = engine.state.entities[step.request.actorId]?.name ?? step.request.actorId;
     const aimed = aimedAt(engine, step.request);
+    const hostile = system.isHostile?.(engine.state, step.request.actorId) ?? false;
     const commit = engine.perform(step.request);
-    facts.push(...npcFacts(name, commit.label, commit.facts, step.request.actorId, aimed));
+    facts.push(...npcFacts(name, commit.label, commit.facts, step.request.actorId, aimed, hostile));
     const end = system.turnEnd?.(engine.state, step.request.actorId) ?? null;
     if (end) facts.push(...engine.runProcedure('combat', end).facts);
   }
@@ -126,7 +129,11 @@ export function rebindRequest(
       continue;
     }
     const target = now.targets.find((t) => t.entityId === old.entityId);
-    if (target) aliases.push(target.alias);
+    if (!target) continue;
+    if (action?.validTargets !== undefined && !action.validTargets.includes(target.alias)) {
+      continue;
+    }
+    aliases.push(target.alias);
   }
   if (wanted.length > 0 && aliases.length === 0) return null;
   return {

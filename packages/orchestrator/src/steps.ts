@@ -79,7 +79,9 @@ export async function actionFrom(
   if (!intent.wantsAction) return [];
   const menu = ctx.engine.menu(ctx.actorId);
   // Without a target no attack can validate, and the model has nothing legal to pick.
-  const usable = menu.actions.filter((action) => !action.needsTarget || menu.targets.length > 0);
+  const usable = menu.actions.filter(
+    (action) => !action.needsTarget || (action.validTargets ?? menu.targets).length > 0,
+  );
   if (usable.length === 0) return [];
   const last = menu.targets.find((target) => target.entityId === ctx.memory.lastTargetId);
   const prompt = buildDecisionPrompt(menu, input, last);

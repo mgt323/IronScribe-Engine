@@ -20,8 +20,8 @@ function leadingId(state: GameState, text: string, actorId: EntityId): string {
   return state.entities[first] ? first : actorId;
 }
 
-function hostileStep(state: GameState, fact: Fact): boolean {
-  return fact.source !== undefined && state.entities[fact.source]?.system['attitude'] === 'hostile';
+function hostileStep(fact: Fact): boolean {
+  return fact.source !== undefined && fact.hostile === true;
 }
 
 const WOUND_KEYS = new Set(['hp', 'death_save', 'dead', 'condition']);
@@ -31,8 +31,8 @@ const WOUND_KEYS = new Set(['hp', 'death_save', 'dead', 'condition']);
  * fact from a hostile step records applied damage or a downing for them. Missing hp facts
  * alone prove nothing: an NPC may have attacked an ally, or a Multiattack may have landed once.
  */
-function heroUnharmed(facts: readonly Fact[], state: GameState, actorId: EntityId): boolean {
-  const hostile = facts.filter((fact) => hostileStep(state, fact));
+function heroUnharmed(facts: readonly Fact[], actorId: EntityId): boolean {
+  const hostile = facts.filter(hostileStep);
   const aimed = hostile.some((fact) => fact.targetIds?.includes(actorId) === true);
   if (!aimed) return false;
   return !hostile.some((fact) => WOUND_KEYS.has(fact.key) && fact.text.startsWith(`${actorId} `));
@@ -75,12 +75,14 @@ export function outcomeLines(
     else if (fact.key === 'save') out.push(saveLine(fact, state, actorId));
     else if (fact.key === 'defeated') out.push(defeatLine(fact, state, actorId));
   }
-  if (heroUnharmed(facts, state, actorId)) {
+  if (heroUnharmed(facts, actorId)) {
     out.push(
       'Outcome: You take no damage from the enemy attack. Do not describe yourself bleeding, wounded, or hurt.',
     );
   }
-  const hurt = facts.some((fact) => fact.key === 'damage' || fact.key === 'hp');
+  const hurt = facts.some(
+    (fact) => fact.key === 'hp' || (fact.key === 'damage' && !/^0\b/.test(fact.text)),
+  );
   if (!hurt && !dyingFacts(facts))
     out.push('Nobody is wounded in this scene. Do not describe injuries or blood.');
   return out;

@@ -27,8 +27,12 @@ const scene = (facts: Fact[], input = 'I attack') =>
   buildNarrationPrompt(input, facts, state, 'hero').scene;
 
 /** Facts an NPC step produced, tagged the way the combat loop tags them. */
-const npc = (source: string, targetIds: string[], facts: Array<[string, string]>): Fact[] =>
-  facts.map(([key, text]) => ({ key, text, source, targetIds }));
+const npc = (
+  source: string,
+  targetIds: string[],
+  facts: Array<[string, string]>,
+  hostile = true,
+): Fact[] => facts.map(([key, text]) => ({ key, text, source, targetIds, hostile }));
 
 describe('prompts for spells and several targets', () => {
   it('says which actions take several targets', () => {
@@ -71,6 +75,7 @@ describe('7C.1 narration grounding', () => {
   it('lists only present creatures and separates scene presence from memory', () => {
     const text = scene([{ key: 'attack', text: '9 vs AC 12, hit' }], 'I attack the wolf');
     expect(text).toContain('Creatures in scene:\nrat_1 = Rat\nrat_2 = Rat\nguard_1 = Guard\n');
+    expect(text).toContain('Nearby (in the distance, not engaged):\nbandit_1 = Bandit\n');
     expect(text).not.toContain('wolf_1');
     expect(text).not.toContain('hero = ');
     expect(text).toContain('memory or background only');
@@ -157,9 +162,24 @@ describe('7C.1 outcome attribution', () => {
 
   it('ignores a friendly NPC step when deciding the hero was unharmed', () => {
     const text = scene(
-      npc('guard_1', ['hero'], [['npc_attack', 'Guard (Spear): 4 vs AC 12, miss']]),
+      npc('guard_1', ['hero'], [['npc_attack', 'Guard (Spear): 4 vs AC 12, miss']], false),
     );
     expect(text).not.toContain('You take no damage');
+  });
+
+  it('treats a 0-damage immunity hit as unharmed and nobody wounded', () => {
+    const text = scene(
+      npc(
+        'rat_1',
+        ['hero'],
+        [
+          ['npc_attack', 'Rat (Bite): 16 vs AC 12, hit'],
+          ['damage', '0 fire (immunity)'],
+        ],
+      ),
+    );
+    expect(text).toContain('You take no damage from the enemy attack.');
+    expect(text).toContain('Nobody is wounded in this scene.');
   });
 
   it('a failed save aimed at the hero is not unharmed; a made save with no damage is', () => {

@@ -98,14 +98,18 @@ export function buildNarrationPrompt(
   const names = state.spawnOrder
     .filter((id) => id !== actorId && state.entities[id]?.proximity === 'engaged')
     .map((id) => `${id} = ${state.entities[id]?.name ?? id}`);
+  const nearby = state.spawnOrder
+    .filter((id) => id !== actorId && state.entities[id]?.proximity === 'nearby')
+    .map((id) => `${id} = ${state.entities[id]?.name ?? id}`);
   return prompt(
     [
       `Narrate the resolved facts below as a vivid scene in 1-3 sentences, in second person ("you"), present tense. The reader is the player; ${actorId} is you.`,
       'Say what happens, not how it was computed: never write ids (like goblin_warrior_1), dice, DCs, AC, check names, or "hit points"; call creatures by their plain names ("the goblin"). Show success, failure, and wounds in the fiction. Do not add events or outcomes the facts omit.',
-      'Only the creatures listed under "Creatures in scene" may be shown as present now, acting, or touching anything. A person or place from the hero\'s past or off-screen may be mentioned as memory or background only when the player line or the facts establish it, and never as someone who is here. Never bring in a creature that is not listed, even if the player line names one.',
+      'Only the creatures listed under "Creatures in scene" may be shown as present now, acting, or touching anything. Creatures listed under "Nearby (in the distance, not engaged)" are far off and not in the fight: mention them only in the distance when a fact introduces them, never as acting in or entering the immediate scene. A person or place from the hero\'s past or off-screen may be mentioned as memory or background only when the player line or the facts establish it, and never as someone who is here. Never bring in a creature that is not listed, even if the player line names one.',
       'Do not state what a creature secretly notices, spots, feels, thinks, or means to do next unless a fact says so. You may show what an onlooker could see, caused by the facts: a flinch from a hit, a blade turned aside by a miss, a collapse when defeated.',
       'Creatures in scene:',
       ...(names.length > 0 ? names : ['(none)']),
+      ...(nearby.length > 0 ? ['Nearby (in the distance, not engaged):', ...nearby] : []),
       'Facts:',
       ...lines,
       ...outcomeLines(facts, state, actorId),

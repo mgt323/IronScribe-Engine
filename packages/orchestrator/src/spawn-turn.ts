@@ -78,7 +78,14 @@ export function filledSlots(intent: TurnIntent): OpenSlot[] {
   const slots = spawnSlotsOf(intent);
   const filled: OpenSlot[] = [];
   for (const [offset, slot] of slots.entries()) {
-    if (slot.query === null && slot.count === null && slot.attitude === null) continue;
+    if (
+      slot.query === null &&
+      slot.count === null &&
+      slot.attitude === null &&
+      slot.proximity === null
+    ) {
+      continue;
+    }
     if (slot.query === null || slot.count === null || slot.attitude === null) {
       throw new EngineError('invalid_amount', 'Spawn needs a query, a count, and an attitude');
     }

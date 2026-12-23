@@ -61,8 +61,8 @@ state except by calling the engine.
   "Your attack HITS/MISSES" for the hero, "<Name>'s attack ..." for an NPC, save and defeat lines by name. "You
   take no damage from the enemy attack" is emitted only when a hostile step was aimed at the hero and none of
   its facts records applied damage or a downing for the hero. The combat loop tags NPC-step facts with
-  `source` and `targetIds` (resolved from the NPC's menu before it acts), so this never infers from a missing
-  `hp` fact.
+  `source`, `targetIds`, and `hostile` (`RuleSystem.isHostile`), so this never infers from a missing
+  `hp` fact or reads ruleset-specific `entity.system` keys.
 - Logs hold prompts, raw replies, facts, narration, and the RNG. No API key
 
 ## Test rules
