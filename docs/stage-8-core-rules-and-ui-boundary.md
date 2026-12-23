@@ -176,10 +176,7 @@ contracts:
   environmental hazards are deferred.
 - **Monster Spellcasting, upcasting, and spell catalog expansion:** Only the
   minimal features and spells needed to verify Action Economy (8B) and Timed
-  Effects / Concentration (8C) are wired in Stage 8. One-spell-slot-per-turn
-  enforcement across Action + Bonus Action leveled spells is deferred
-  post-Stage-8 (enforceable later via a `turnSpellSlotUsed` flag on
-  `EncounterState`).
+  Effects / Concentration (8C) are wired in Stage 8.
 - **Multi-character parties or AI companions:** V1 stays single-player.
 - **Web UI implementation (Stage 9) or Daggerheart ruleset (Stage 12):** Stage 8
   defines the contracts they consume; it does not build either.
@@ -410,19 +407,21 @@ spells (`castingTime === 'Bonus Action'`, such as `healing-word`):
 2. **D&D turn budget & Bonus Action spell wiring (`packages/system-dnd5e-2024/src/rules/`):**
    - Extend `EncounterState` (`initiative.ts`) with optional turn-scoped fields:
      `turnActionUsed?: boolean`, `turnBonusUsed?: boolean`,
-     `turnEnded?: boolean`. `freshTurn()` in `combat.ts` clears all three on
-     `advanceTurn` and `advanceRound`.
+     `turnEnded?: boolean`, `turnSpellSlotUsed?: boolean`. `freshTurn()` in
+     `combat.ts` clears all four on `advanceTurn` and `advanceRound`.
    - Map `Spell.castingTime === 'Bonus Action'` to `cost: 'bonus'` (and all
      other spells and weapons to `cost: 'action'`) in `menu.ts`, making Bonus
      Action spells such as `healing-word` cost a Bonus Action automatically.
    - In `buildMenu` (`menu.ts`):
      - Update the internal `Entry` type alias and `numbered()` helper to carry
        `'cost'`.
-     - Omit leveled spells at 0 remaining slots, omit `:self` healing entries
-       when `actor.hp.current >= actor.hp.max` (so a full-HP healer does not
-       stay stuck mid-turn with a redundant self-heal), and omit any
-       `needsTarget: true` entry whose resolved `validTargets` array is empty
-       (`length === 0`).
+     - Omit leveled spells at 0 remaining slots, omit slot-spending spells when
+       `turnSpellSlotUsed` is true (keeping cantrips, weapons, features, Dodge,
+       and End Turn available per SRD 5.2.1's one-spell-slot-per-turn rule),
+       omit `:self` healing entries when `actor.hp.current >= actor.hp.max` (so
+       a full-HP healer does not stay stuck mid-turn with a redundant
+       self-heal), and omit any `needsTarget: true` entry whose resolved
+       `validTargets` array is empty (`length === 0`).
      - Strictly inside `if (canAct)` during the actor's active combat turn (so
        downed or incapacitated actors still yield `actions: []`, preserving
        `runPlayerTurn`'s downed-action skip): filter out `action` entries when
@@ -437,7 +436,9 @@ actions`) so existing weapon and spell alias indices remain stable.
      (emitting `{ key: 'turn', text: `${actor.name} ends their turn` }`) and,
      when the actor is the active combatant, emit an `encounter` update marking
      `turnActionUsed`, `turnBonusUsed`, or `turnEnded` according to
-     `request.action.cost ?? 'action'`.
+     `request.action.cost ?? 'action'`, plus `turnSpellSlotUsed: true` when
+     resolving any spell that expends a spell slot (cantrips and non-slot
+     features like Innate Sorcery do not set it).
    - In `dndTurnEnd(state, actorId, catalog?)` (`combat.ts`, wired in
      `system.ts` with `catalog` passed; `catalog` optional to preserve the
      public export in `packages/system-dnd5e-2024/src/index.ts`): guard
@@ -943,6 +944,21 @@ actorId, catalog, backstory, archetype)`) to render using only
 - **Reason for Rejection:** Following the pre-Stage-8 triage, Stage 8 stays
   restricted to pre-WebUI contract blockers.
 
+### Alternative H: Include Party & Companion Mechanics in Stage 8
+
+- **Pros:** Enables recurring friendly companions with free-text dialogue and
+  autonomous ally combat turns before Stage 9 (Web UI).
+- **Cons:** Cross-scene party persistence and companion dialogue/personality
+  state depend on scene transitions and campaign memory (Stage 10), not yet
+  built in V1; adding companion dialogue routing now would widen prompts and
+  orchestrator state without a scene/memory model.
+- **Reason for Rejection:** Deferring Party & Companion Mechanics past Web UI
+  creates no contract debt: friendly NPCs already exist in `spawnOrder`,
+  initiative, `npc-policy.ts`, and `buildDndUiView.engaged`; autonomous ally
+  combat turns can plug cleanly into `dndNextCombatStep` later, while
+  cross-scene persistence and companion dialogue belong with Stage 10 (Scenes &
+  Campaign Memory).
+
 ## Non-Functional Requirements
 
 - **Security & Privacy:** `SessionSnapshot` (`exportSession` and `/save`) never
@@ -1146,19 +1162,21 @@ for `**/*.test.ts` and `apps/cli/eval/**/*`).
 15. **`packages/system-dnd5e-2024/src/rules/initiative.ts`** (Modify)
     - **Type / Scope:** TypeScript module.
     - **Proposed Changes:** Add optional `turnActionUsed?: boolean`,
-      `turnBonusUsed?: boolean`, and `turnEnded?: boolean` fields to
-      `EncounterState`.
+      `turnBonusUsed?: boolean`, `turnEnded?: boolean`, and
+      `turnSpellSlotUsed?: boolean` fields to `EncounterState`.
 16. **`packages/system-dnd5e-2024/src/rules/menu.ts`** (Modify)
     - **Type / Scope:** TypeScript module.
     - **Proposed Changes:** Update `Entry` and `numbered()` to include `'cost'`.
       Assign `cost` on all character entries (weapons: `'action'`, spells:
       `spell.castingTime === 'Bonus Action' ? 'bonus' : 'action'`, End Turn:
-      `'endTurn'`). Omit `:self` healing entries when
-      `actor.hp.current >= actor.hp.max` and omit any `needsTarget: true` entry
-      whose resolved `validTargets` is empty (`length === 0`). Keep
-      deterministic menu order (`weapons → spells → features → combat actions`).
-      Strictly inside `if (canAct)` during the actor's active combat turn,
-      filter out spent `'action'` or `'bonus'` entries, append `combat:end-turn`
+      `'endTurn'`). Omit slot-spending spells when `turnSpellSlotUsed` is true
+      (keeping cantrips, weapons, features, Dodge, and End Turn available),
+      omit `:self` healing entries when `actor.hp.current >= actor.hp.max`, and
+      omit any `needsTarget: true` entry whose resolved `validTargets` is empty
+      (`length === 0`). Keep deterministic menu order
+      (`weapons → spells → features → combat actions`). Strictly inside
+      `if (canAct)` during the actor's active combat turn, filter out spent
+      `'action'` or `'bonus'` entries, append `combat:end-turn`
       (`needsTarget: false`, offered even when both Action and Bonus Action are
       unused), and populate effective `menu.turnBudget`.
 17. **`packages/system-dnd5e-2024/src/rules/resolve-action.ts`**,
@@ -1169,8 +1187,10 @@ for `**/*.test.ts` and `apps/cli/eval/**/*`).
       (emitting `{ key: 'turn', text: `${actor.name} ends their turn` }`) and
       emit the `EncounterState` turn-budget update (`turnActionUsed`,
       `turnBonusUsed`, or `turnEnded`) according to
-      `request.action.cost ?? 'action'` when the actor is the active combatant.
-      Update `freshTurn()` in `combat.ts` to clear the three turn flags. Update
+      `request.action.cost ?? 'action'` when the actor is the active combatant,
+      plus `turnSpellSlotUsed: true` when resolving any spell that expends a
+      spell slot (cantrips and non-slot features do not set it). Update
+      `freshTurn()` in `combat.ts` to clear all four turn flags. Update
       `dndTurnEnd(state, actorId, catalog?)` (guarding active combatant first;
       optional `catalog` preserves the public export in `index.ts`; `system.ts`
       always passes `catalog`) to return `{ kind: 'advanceTurn' }` on
@@ -1216,7 +1236,11 @@ for `**/*.test.ts` and `apps/cli/eval/**/*`).
       free-text `"I end my turn"`, mid-turn `engageNearby` preserving
       `turnActionUsed: true`, `rebindRequest` preserving `combat:end-turn`,
       full-HP `:self` heal omission, incapacitated actor menu omission, Rogue
-      1-step auto-end, and per-step `/undo` + `/redo`. Update affected docs.
+      1-step auto-end, one-spell-slot-per-turn enforcement (casting
+      `healing-word` as a Bonus Action slot spell still allows a cantrip like
+      `fire-bolt` or a weapon attack, but omits a second slot-spending spell
+      like `bless` / `magic-missile` in the same turn), and per-step `/undo` +
+      `/redo`. Update affected docs.
 
 #### Sub-Stage 8C: Timed Effects, Turn Boundaries & Concentration
 
