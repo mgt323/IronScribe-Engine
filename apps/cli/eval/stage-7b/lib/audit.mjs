@@ -41,7 +41,8 @@ function deathSaves(turn) {
     if (!has(turn, 'death_save')) bad.push('dying turn produced no death-save fact');
     if (turn.calls > 1) bad.push(`${turn.calls} model calls on a dying turn (narration only)`);
     if (has(turn, 'attack')) bad.push('hero attacked while dying');
-    if (has(turn, 'npc_attack')) bad.push('a hostile attacked a dying hero');
+    if (facts(turn).some((f) => f.key === 'npc_attack' && f.targetIds?.includes(HERO)))
+      bad.push('a hostile attacked a dying hero');
   }
   if (a.death && !b.death && a.hp[HERO] > 0) bad.push('death tally on a conscious hero');
   return bad;
