@@ -70,9 +70,9 @@ describe('Hydra, Multiple Heads', () => {
 
   it('regrows two heads and heals 20 HP at the end of its turn without fire damage', () => {
     const lost = hit(fight(true), 25);
-    expect(lost.facts).toContainEqual({ key: 'hydra', text: 'hyd loses a head (4 remaining)' });
+    expect(lost.facts).toContainEqual({ key: 'hydra', text: 'Hydra loses a head (4 remaining)' });
     const engine = createEngine({ system, initialState: lost.state });
-    engine.runProcedure('turn end', { kind: 'advanceTurn' });
+    const ended = engine.runProcedure('turn end', { kind: 'advanceTurn' });
     const hydra = engine.state.entities['hyd'] as Entity;
     expect(readHydraState(hydra)).toEqual({
       heads: 6,
@@ -81,12 +81,47 @@ describe('Hydra, Multiple Heads', () => {
       fireDamageSinceLastTurn: false,
     });
     expect(hydra.hp.current).toBe(184 - 25 + 20);
+    expect(ended.facts).toContainEqual({
+      key: 'hydra',
+      text: 'Hydra grows 2 heads and regains 20 HP',
+    });
+    expect(ended.facts.filter((fact) => fact.key === 'hp')).toEqual([
+      { key: 'hp', text: 'hyd 179/184' },
+    ]);
+  });
+
+  it('caps regrowth healing at the hit point maximum and reports the post-heal total', () => {
+    const lost = hit(fight(true), 25);
+    const wounded = lost.state.entities['hyd'] as Entity;
+    const topped = applyEvents(lost.state, [
+      { type: 'entity.healed', entityId: 'hyd', amount: wounded.hp.max - 5 - wounded.hp.current },
+    ]);
+    expect((topped.entities['hyd'] as Entity).hp.current).toBe(179);
+    const engine = createEngine({ system, initialState: topped });
+    const ended = engine.runProcedure('turn end', { kind: 'advanceTurn' });
+    expect((engine.state.entities['hyd'] as Entity).hp.current).toBe(184);
+    expect(ended.facts.filter((fact) => fact.key === 'hp')).toEqual([
+      { key: 'hp', text: 'hyd 184/184' },
+    ]);
+  });
+
+  it('emits no regrowth hp fact when the Hydra is already at full hit points', () => {
+    const lost = hit(fight(true), 25);
+    const wounded = lost.state.entities['hyd'] as Entity;
+    const full = applyEvents(lost.state, [
+      { type: 'entity.healed', entityId: 'hyd', amount: wounded.hp.max - wounded.hp.current },
+    ]);
+    const engine = createEngine({ system, initialState: full });
+    const ended = engine.runProcedure('turn end', { kind: 'advanceTurn' });
+    expect((engine.state.entities['hyd'] as Entity).hp.current).toBe(184);
+    expect(ended.facts.some((fact) => fact.key === 'hp')).toBe(false);
+    expect(ended.facts.some((fact) => fact.key === 'hydra' && /grows/.test(fact.text))).toBe(true);
   });
 
   it('fire damage since its last turn suppresses regrowth', () => {
     const lost = hit(fight(true), 25, 'fire');
     const engine = createEngine({ system, initialState: lost.state });
-    engine.runProcedure('turn end', { kind: 'advanceTurn' });
+    const ended = engine.runProcedure('turn end', { kind: 'advanceTurn' });
     const hydra = engine.state.entities['hyd'] as Entity;
     expect(readHydraState(hydra)).toMatchObject({
       heads: 4,
@@ -94,6 +129,7 @@ describe('Hydra, Multiple Heads', () => {
       fireDamageSinceLastTurn: false,
     });
     expect(hydra.hp.current).toBe(184 - 25);
+    expect(ended.facts.some((fact) => fact.key === 'hp')).toBe(false);
   });
 
   it("damage taken on another creature's turn resets at that turn's end", () => {

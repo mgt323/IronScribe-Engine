@@ -67,7 +67,7 @@ export function hydraDamage(
   const events: CoreEvent[] = [setHydra(hydra.id, next)];
   const facts: Fact[] = [];
   if (losesHead) {
-    facts.push({ key: 'hydra', text: `${hydra.id} loses a head (${String(heads)} remaining)` });
+    facts.push({ key: 'hydra', text: `${hydra.name} loses a head (${String(heads)} remaining)` });
   }
   if (heads === 0) {
     events.push({ type: 'entity.damaged', entityId: hydra.id, amount: hpAfter });
@@ -99,7 +99,13 @@ export function hydraTurnEnd(
         const regrown = 2 * prev.headsLostSinceLastTurn;
         const healed = Math.min(HEAL_ON_REGROWTH, hydra.hp.max - hydra.hp.current);
         next = { ...next, heads: prev.heads + regrown };
-        if (healed > 0) events.push({ type: 'entity.healed', entityId: id, amount: healed });
+        if (healed > 0) {
+          events.push({ type: 'entity.healed', entityId: id, amount: healed });
+          facts.push({
+            key: 'hp',
+            text: `${id} ${String(hydra.hp.current + healed)}/${String(hydra.hp.max)}`,
+          });
+        }
         facts.push({
           key: 'hydra',
           text: `${hydra.name} grows ${String(regrown)} heads and regains ${String(healed)} HP`,
