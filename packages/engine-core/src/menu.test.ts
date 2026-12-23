@@ -91,4 +91,22 @@ describe('menu', () => {
     expect(engine.menu('hero').targets).toEqual([]);
     expect(code(() => engine.perform(poke('T1')))).toBe('unknown_alias');
   });
+
+  it('enforces action-scoped validTargets when set', () => {
+    const fake = createFakeSystem();
+    const engine = setup({
+      ...fake,
+      availableActions(state, actorId) {
+        const menu = fake.availableActions(state, actorId);
+        return {
+          actions: menu.actions.map((action) =>
+            action.alias === 'A1' ? { ...action, validTargets: ['T1'] } : action,
+          ),
+          targets: [...menu.targets, { alias: 'T2', entityId: 'ally', label: 'ally' }],
+        };
+      },
+    });
+    expect(() => engine.perform(poke('T1'))).not.toThrow();
+    expect(code(() => engine.perform(poke('T2')))).toBe('unknown_alias');
+  });
 });

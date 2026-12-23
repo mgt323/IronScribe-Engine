@@ -27,6 +27,9 @@ export function validateRequest(menu: ActionMenu, request: ActionRequest): Resol
   const targets = aliases.map((alias) => {
     const found = menu.targets.find((t) => t.alias === alias);
     if (!found) throw new EngineError('unknown_alias', `Unknown target alias: ${alias}`);
+    if (action.validTargets !== undefined && !action.validTargets.includes(alias)) {
+      throw new EngineError('unknown_alias', `${action.alias} cannot target ${alias}`);
+    }
     return found;
   });
   if (!action.needsTarget) {

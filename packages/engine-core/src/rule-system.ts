@@ -18,6 +18,8 @@ export interface MenuAction {
   readonly needsTarget: boolean;
   /** How many distinct targets the action takes (area effects, Magic Missile). Default 1. */
   readonly maxTargets?: number;
+  /** When set, only these target aliases from `ActionMenu.targets` are legal for this action. */
+  readonly validTargets?: readonly string[];
 }
 
 export interface MenuTarget {
@@ -64,6 +66,8 @@ export interface Fact {
   readonly source?: EntityId;
   /** With `source`: the creatures that step was aimed at (resolved from the NPC's menu). */
   readonly targetIds?: readonly EntityId[];
+  /** With `source`: true when the acting creature is hostile to the player. */
+  readonly hostile?: boolean;
 }
 
 export interface Resolution {
@@ -169,5 +173,7 @@ export interface RuleSystem {
   playerTurnProcedure?(state: GameState, actorId: EntityId): Procedure | null;
   /** True when the actor is out of the game for good (D&D: dead). Terminal. */
   isActorDefeated?(state: GameState, actorId: EntityId): boolean;
+  /** True when `entityId` is hostile to the player side (used by narration attribution). */
+  isHostile?(state: GameState, entityId: EntityId): boolean;
   applySystemEvent?(state: GameState, event: SystemEvent): GameState;
 }
