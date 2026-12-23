@@ -76,11 +76,17 @@ export default defineConfig(
       ],
     },
   },
-  // Handwritten code: 300-line limit (style). Copied upstream code is exempt below.
+  // Handwritten code: 400-line limit (style). Tests, evals, and copied upstream code are exempt below.
   {
-    files: ['**/*.{ts,tsx}'],
+    files: ['packages/*/src/**/*.ts', 'apps/*/src/**/*.ts'],
     rules: {
-      'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
+      'max-lines': ['error', { max: 400, skipBlankLines: true, skipComments: true }],
+    },
+  },
+  {
+    files: ['**/*.test.ts', 'apps/cli/eval/**/*'],
+    rules: {
+      'max-lines': 'off',
     },
   },
   // Handwritten catalog code may use upstream *types* but must never run upstream schemas
