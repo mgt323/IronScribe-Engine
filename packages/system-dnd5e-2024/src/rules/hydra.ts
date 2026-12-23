@@ -49,16 +49,18 @@ export function hydraDamage(
   applied: readonly { readonly type: DamageType; readonly amount: number }[],
   total: number,
   hpAfter: number,
+  inCombat = true,
 ): { events: CoreEvent[]; facts: Fact[] } {
   const prev = readHydraState(hydra);
   if (!prev) return { events: [], facts: [] };
-  const damageThisTurn = prev.damageThisTurn + total;
+  const previous = inCombat ? prev.damageThisTurn : 0;
+  const damageThisTurn = previous + total;
   const fire = applied.some((part) => part.type === 'fire' && part.amount > 0);
-  const losesHead = prev.damageThisTurn < HEAD_LOSS_DAMAGE && damageThisTurn >= HEAD_LOSS_DAMAGE;
+  const losesHead = previous < HEAD_LOSS_DAMAGE && damageThisTurn >= HEAD_LOSS_DAMAGE;
   const heads = losesHead ? prev.heads - 1 : prev.heads;
   const next: HydraState = {
     heads,
-    damageThisTurn,
+    damageThisTurn: inCombat ? damageThisTurn : 0,
     headsLostSinceLastTurn: prev.headsLostSinceLastTurn + (losesHead ? 1 : 0),
     fireDamageSinceLastTurn: prev.fireDamageSinceLastTurn || fire,
   };

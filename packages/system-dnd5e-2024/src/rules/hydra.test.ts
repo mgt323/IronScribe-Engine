@@ -103,6 +103,39 @@ describe('Hydra, Multiple Heads', () => {
     expect(readHydraState(engine.state.entities['hyd'] as Entity)?.damageThisTurn).toBe(0);
   });
 
+  it('isolates out-of-combat hits so each one starts from zero turn damage', () => {
+    const clearEncounter = (state: GameState): GameState =>
+      applyEvents(state, [{ type: 'state.systemDataSet', key: 'encounter', value: null }]);
+    let state = clearEncounter(fight(true));
+    const first = hit(state, 24);
+    expect(heads(first.state)).toBe(5);
+    expect(readHydraState(first.state.entities['hyd'] as Entity)?.damageThisTurn).toBe(0);
+    const second = hit(first.state, 1);
+    expect(heads(second.state)).toBe(5);
+    expect(readHydraState(second.state.entities['hyd'] as Entity)?.damageThisTurn).toBe(0);
+    const heavy = hit(clearEncounter(fight(true)), 25);
+    expect(heads(heavy.state)).toBe(4);
+    expect(readHydraState(heavy.state.entities['hyd'] as Entity)?.damageThisTurn).toBe(0);
+    state = applyEvents(heavy.state, [
+      {
+        type: 'state.systemDataSet',
+        key: 'encounter',
+        value: {
+          round: 1,
+          turnIndex: 0,
+          acted: [],
+          order: [
+            { entityId: 'hyd', total: 10 },
+            { entityId: 'hero', total: 10 },
+          ],
+        },
+      },
+    ]);
+    const combat = hit(state, 24);
+    expect(heads(combat.state)).toBe(4);
+    expect(readHydraState(combat.state.entities['hyd'] as Entity)?.damageThisTurn).toBe(24);
+  });
+
   it('dies at once when the last head is lost', () => {
     const last = {
       ...fight(true),
