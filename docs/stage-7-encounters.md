@@ -1,10 +1,10 @@
 # Stage 7: Encounters
 
-Stage 7 is split in three. 7A and 7B are done. 7C (scene, spawns,
-narration) is split into 7C.1 (done), 7C.2 (done) and 7C.3 (done in code;
-hardening and live 7C eval pending). See [stage-7-audit.md](stage-7-audit.md)
-for known bugs and priorities before Stage 8.
-Day-to-day progress lives in `docs/status.md`; this file is the scope record.
+Stage 7 is split in three. 7A, 7B and 7C are done, including the hardening
+pass. 7C (scene, spawns, narration) is 7C.1, 7C.2 and 7C.3. See
+[stage-7-audit.md](stage-7-audit.md) for remaining deferred items and Stage 8
+readiness. Day-to-day progress lives in `docs/status.md`; this file is the
+scope record.
 
 ## 7A: done
 
@@ -17,7 +17,7 @@ and NPC actions.
 | Turn progression    | `advanceTurn` after every combatant's turn (even an NPC with no action or target). `advanceRound` only after everyone has acted. Encounter is `{round, turnIndex, acted, order}`                                                       |
 | Loop safety         | `MAX_COMBAT_STEPS = 32`. Any failure restores the pre-turn snapshot (`combat_loop_exceeded` past the limit)                                                                                                                            |
 | Group initiative    | Monsters with the same non-null `templateRef` share one d20. Ties: total, DEX score, player, spawn order. Only living, engaged creatures roll                                                                                          |
-| Suspended vs ended  | Player down with hostiles alive: `encounter` stays, `nextCombatStep` returns null. `endEncounter` only when no living engaged hostile remains                                                                                          |
+| Suspended vs ended  | Player down with hostiles alive: `encounter` stays, `nextCombatStep` returns null. A `dead` or `suspended` hero also returns null before `engageNearby` or `endEncounter`. `endEncounter` only when no living engaged hostile remains  |
 | NPC policy          | Deterministic, no model: first menu action against the player. Non-hostile NPCs skip their turn                                                                                                                                        |
 | Multiattack         | Conservative `expandMultiattack`: fixed integer counts, no `options`, every step an attack. Offered as `monster:multiattack` (A1). One target, sequential, stops at 0 HP                                                               |
 | Spawn rules         | A spawn during an encounter is a reinforcement (7C.3): engaged creatures join the order. `combat_active` remains on the type for a ruleset that still refuses. Resolution: exact id/name, then `DEFAULT_MONSTER_VARIANTS`, then search |
@@ -101,7 +101,9 @@ memory, never as someone here; the player line is tone only; hero and NPC outcom
 display names; "unharmed" needs explicit hostile targeting plus no applied damage (NPC-step facts carry
 `source` and `targetIds`); inner states need a fact, visible reactions to facts are fine. Eval: `grounding`
 probe no longer excuses creatures only the player named (memory sentences are excused), and case
-`e2e-narration-ignores-unspawned-creature`. Live-model eval not rerun (oracle 100%).
+`e2e-narration-ignores-unspawned-creature`. Oracle 100%. Later Stage 7C live runs
+are recorded in `docs/status.md` and [stage-7-audit.md](stage-7-audit.md); those
+metrics are historical, not new measurements.
 
 Who is in the scene, how they get there, and how it is told. Order is a
 suggestion. Narration grounding (item 1) is small and can be done first, on its
@@ -125,7 +127,8 @@ own.
 
 4. **Engagement, Hide, surprise** (done, 7C.3). Hide is Dexterity (Stealth) vs DC 15
    before combat, or when `canHide` / `unawareOf` says the scene allows it. Cover and
-   obscurement stay Stage 8. Success grants Invisible and stores the total as the
+   heavy obscurement stay deferred; `canHide` and `unawareOf` are the current
+   stand-ins. Success grants Invisible and stores the total as the
    Search DC. An attack roll, a verbal spell, or a Perception check that meets the
    total ends it. Passive Perception spots a Hide immediately. Surprised creatures
    roll initiative at Disadvantage; Invisible creatures roll it at Advantage; both
@@ -133,16 +136,21 @@ own.
 5. **Proximity** (done, 7C.3). `engaged | nearby | gone` replaces `present`.
    Only engaged creatures are in the narration scene list, are valid targets, and
    roll initiative. Nearby creatures are on the intent prompt's
-   `Nearby (not engaged)` line. A nearby hostile joins a fight already under way
-   (`engageNearby`): they roll, slot into the existing order, the current turn
-   stays put, and anyone inserted earlier this round is marked acted.
+   `Nearby (not engaged)` line and the narration prompt's
+   `Nearby (in the distance, not engaged)` line. A nearby hostile joins a fight
+   already under way (`engageNearby`) on round 2+ or when no living engaged
+   hostile remains, and never while the hero is `dead` or `suspended`: they roll,
+   slot into the existing order, the current turn stays put, and anyone inserted
+   earlier this round is marked acted.
 6. **Leaving.** `entity.presenceSet` writes `proximity`. A scene or location that
    decides when creatures become `gone` is still Stage 9. The event is what a
    later stage emits.
 7. **Mid-combat spawns** (done, 7C.3). An engaged spawn during an encounter joins
-   the order (`joinEncounter`, group initiative included). A `nearby` spawn is intended
-   to wait, though `dndNextCombatStep` currently pulls `nearby` hostiles in on the
-   next step (see [stage-7-audit.md](stage-7-audit.md), P0-1).
+   the order (`joinEncounter`, group initiative included): a `templateRef` already
+   in the order keeps that roll; newcomers slot into the existing order; the
+   current turn stays on the same creature; anyone inserted earlier this round is
+   marked acted. A `nearby` spawn waits until the nearby-hostile escalation rule
+   above.
 
 ### Spawn and intent
 
@@ -158,6 +166,7 @@ own.
 
 ## Later stages
 
-Stage 8 is core rules and action economy (before UI). Web UI is Stage 9,
-campaign memory is Stage 10 (encounter definitions from a GM or scene belong
-there, not 7C), desktop is Stage 11, Daggerheart is Stage 12.
+Stage 8 is core rules and action economy (before UI); see
+[stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-ui-boundary.md).
+Web UI is Stage 9, campaign memory is Stage 10 (encounter definitions from a
+GM or scene belong there, not 7C), desktop is Stage 11, Daggerheart is Stage 12.
