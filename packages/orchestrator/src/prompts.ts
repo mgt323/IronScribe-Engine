@@ -44,6 +44,41 @@ export function buildIntentPrompt(
   );
 }
 
+function actionLine(action: ActionMenu['actions'][number]): string {
+  const notes: string[] = [];
+  const many = action.maxTargets ?? 1;
+  if (many > 1) notes.push(`up to ${String(many)} targets`);
+  if (!action.needsTarget) notes.push('no target');
+  else if (action.validTargets !== undefined) {
+    notes.push(
+      action.validTargets.length === 0
+        ? 'no legal targets'
+        : `valid targets: ${action.validTargets.join(', ')}`,
+    );
+  }
+  const suffix = notes.length > 0 ? ` (${notes.join(') (')})` : '';
+  return `${action.alias} ${action.actionId} — ${action.label}${suffix}`;
+}
+
+function defaultTargetRule(menu: ActionMenu, lastTarget?: MenuTarget): string {
+  const hasT1 = menu.targets.some((target) => target.alias === 'T1');
+  const last = lastTarget
+    ? `use ${lastTarget.alias} (${lastTarget.label}) only if that alias is legal for the chosen action; otherwise `
+    : '';
+  const unconstrained = hasT1
+    ? 'Only an unconstrained targeted action may fall back to T1, and only if T1 is present.'
+    : 'Do not fall back to T1 unless it is present.';
+  return (
+    'An action that needs a target must name one (targetAlias is never null for it). ' +
+    'Skip an action marked (no legal targets). ' +
+    'If the player names no target or says "again", ' +
+    last +
+    "use the first alias in that action's list. " +
+    unconstrained +
+    ' Never invent a target. Use kind "none" when nothing matches.'
+  );
+}
+
 /** The menu was built after spawn, so new creatures already have target aliases. */
 export function buildDecisionPrompt(
   menu: ActionMenu,
@@ -53,13 +88,7 @@ export function buildDecisionPrompt(
   const actions =
     menu.actions.length === 0
       ? '(none)'
-      : menu.actions
-          .map((action) => {
-            const many = action.maxTargets ?? 1;
-            const note = many > 1 ? ` (up to ${String(many)} targets)` : '';
-            return `${action.alias} ${action.actionId} — ${action.label}${note}`;
-          })
-          .join('\n');
+      : menu.actions.map((action) => actionLine(action)).join('\n');
   const targets =
     menu.targets.length === 0
       ? '(none)'
@@ -75,11 +104,7 @@ export function buildDecisionPrompt(
       '',
       'Choose one legal alias. Use kind "none" and null aliases when nothing legal matches. Do not invent a target.',
       'Fill secondaryTargetAlias and tertiaryTargetAlias only when the player names several targets, for an action that takes several (an area effect or Magic Missile). Otherwise leave them null. The slots are in order, one per dart or sub-attack, so a target may repeat: Magic Missile with two darts on T1 and one on T2 is T1, T1, T2. For an area effect (Burning Hands, a breath) list each affected target once.',
-      'An action that needs a target must name one (targetAlias is never null for it). If the player names no target or says "again", use ' +
-        (lastTarget
-          ? `${lastTarget.alias} (${lastTarget.label}), the last target`
-          : 'T1, the first target') +
-        '.',
+      defaultTargetRule(menu, lastTarget),
       '',
       `Player: ${playerInput}`,
     ].join('\n'),

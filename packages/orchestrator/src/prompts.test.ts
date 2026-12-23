@@ -1,8 +1,15 @@
-import { applyEvents, createInitialState, type Fact } from '@iron-scribe/engine-core';
+import {
+  applyEvents,
+  createInitialState,
+  type ActionMenu,
+  type Fact,
+  type MenuTarget,
+} from '@iron-scribe/engine-core';
 import { makeEntity } from '@iron-scribe/engine-core/testing';
 import { describe, expect, it } from 'vitest';
 
 import { buildDecisionPrompt, buildNarrationPrompt } from './prompts.js';
+import { buildDecisionSchema } from './schemas.js';
 
 const named = (
   id: string,
@@ -33,6 +40,138 @@ const npc = (
   facts: Array<[string, string]>,
   hostile = true,
 ): Fact[] => facts.map(([key, text]) => ({ key, text, source, targetIds, hostile }));
+
+/** Neutral menu: T1 is a downed ally, T2 a standing enemy. */
+const targetMenu: ActionMenu = {
+  actions: [
+    {
+      alias: 'A1',
+      actionId: 'weapon:blade',
+      label: 'Blade',
+      needsTarget: true,
+      validTargets: ['T2'],
+    },
+    {
+      alias: 'A2',
+      actionId: 'spell:bolts',
+      label: 'Bolts',
+      needsTarget: true,
+      maxTargets: 3,
+      validTargets: ['T2'],
+    },
+    { alias: 'A3', actionId: 'spell:mend', label: 'Mend', needsTarget: true },
+    { alias: 'A4', actionId: 'spell:mend:self', label: 'Mend (self)', needsTarget: false },
+    {
+      alias: 'A5',
+      actionId: 'spell:volley',
+      label: 'Volley',
+      needsTarget: true,
+      maxTargets: 3,
+      validTargets: ['T3', 'T2'],
+    },
+    {
+      alias: 'A6',
+      actionId: 'weapon:empty',
+      label: 'Empty swing',
+      needsTarget: true,
+      validTargets: [],
+    },
+  ],
+  targets: [
+    { alias: 'T1', entityId: 'ally_1', label: 'Ally' },
+    { alias: 'T2', entityId: 'foe_1', label: 'Enemy' },
+    { alias: 'T3', entityId: 'foe_2', label: 'Second enemy' },
+  ],
+};
+
+const actionLines = (scene: string): string[] =>
+  scene
+    .split('Targets:\n')[0]
+    ?.split('Actions:\n')[1]
+    ?.trim()
+    .split('\n')
+    .filter((line) => /^A\d/.test(line)) ?? [];
+
+const decisionOf = (
+  actionAlias: string,
+  targetAlias: string | null,
+): {
+  kind: 'action';
+  actionAlias: string;
+  targetAlias: string | null;
+  secondaryTargetAlias: null;
+  tertiaryTargetAlias: null;
+} => ({
+  kind: 'action',
+  actionAlias,
+  targetAlias,
+  secondaryTargetAlias: null,
+  tertiaryTargetAlias: null,
+});
+
+describe('decision prompt legal targets', () => {
+  const lastEnemy: MenuTarget = { alias: 'T2', entityId: 'foe_1', label: 'Enemy' };
+  const lastAlly: MenuTarget = { alias: 'T1', entityId: 'ally_1', label: 'Ally' };
+
+  it('annotates each action line with legal targets and keeps alias, id, label and slot count', () => {
+    const lines = actionLines(buildDecisionPrompt(targetMenu, 'I strike').scene);
+    expect(lines).toHaveLength(6);
+    expect(lines[0]).toBe('A1 weapon:blade — Blade (valid targets: T2)');
+    expect(lines[1]).toBe('A2 spell:bolts — Bolts (up to 3 targets) (valid targets: T2)');
+    expect(lines[2]).toBe('A3 spell:mend — Mend');
+    expect(lines[3]).toBe('A4 spell:mend:self — Mend (self) (no target)');
+    expect(lines[4]).toBe('A5 spell:volley — Volley (up to 3 targets) (valid targets: T3, T2)');
+    expect(lines[5]).toBe('A6 weapon:empty — Empty swing (no legal targets)');
+    expect(lines[5]).not.toMatch(/\bno target\b/);
+    expect(lines.join('\n')).not.toContain('no target available');
+  });
+
+  it('tells the model to skip an action with no legal targets and reserves (no target) for self actions', () => {
+    const scene = buildDecisionPrompt(targetMenu, 'I strike').scene;
+    expect(scene).toMatch(/skip/i);
+    expect(scene).toContain('(no legal targets)');
+    expect(scene).toContain('Actions:');
+    expect(scene).toContain('Targets:');
+    expect(scene).toContain('Player:');
+    const self = actionLines(scene).find((line) => line.startsWith('A4 '));
+    expect(self).toMatch(/\bno target\b/);
+    const empty = actionLines(scene).find((line) => line.startsWith('A6 '));
+    expect(empty).not.toMatch(/\bno target\b/);
+  });
+
+  it('scopes the default target to the chosen action and drops the unconditional T1 wording', () => {
+    const absent = buildDecisionPrompt(targetMenu, 'I strike').scene;
+    expect(absent).not.toContain('T1, the first target');
+    expect(absent).not.toMatch(/use T1 \(/);
+    expect(absent).toMatch(/first alias/i);
+    expect(absent).toMatch(/T1/);
+    expect(absent).toMatch(/kind ["']?none["']?/i);
+
+    const legal = buildDecisionPrompt(targetMenu, 'again', lastEnemy).scene;
+    expect(legal).toContain('use T2 (Enemy)');
+    expect(legal).toMatch(/only if/i);
+    expect(legal).not.toContain('T1, the first target');
+
+    const illegal = buildDecisionPrompt(targetMenu, 'again', lastAlly).scene;
+    expect(illegal).toContain('use T1 (Ally)');
+    expect(illegal).toMatch(/only if/i);
+    expect(illegal).not.toContain('T1, the first target');
+
+    const emptyTargets: ActionMenu = { ...targetMenu, targets: [] };
+    const empty = buildDecisionPrompt(emptyTargets, 'I strike').scene;
+    expect(empty).not.toContain('T1, the first target');
+    expect(empty).toMatch(/kind ["']?none["']?/i);
+  });
+
+  it('agrees with the decision schema on the first parse', () => {
+    const schema = buildDecisionSchema(targetMenu);
+    expect(schema.safeParse(decisionOf('A1', 'T1')).success).toBe(false);
+    expect(schema.safeParse(decisionOf('A1', 'T2')).success).toBe(true);
+    expect(schema.safeParse(decisionOf('A3', 'T1')).success).toBe(true);
+    expect(schema.safeParse(decisionOf('A4', null)).success).toBe(true);
+    expect(schema.safeParse(decisionOf('A6', 'T2')).success).toBe(false);
+  });
+});
 
 describe('prompts for spells and several targets', () => {
   it('says which actions take several targets', () => {
