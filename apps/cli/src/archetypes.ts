@@ -42,6 +42,7 @@ export function defaultAdventurerSheet(): Character {
     armor: 'leather-armor',
     shield: false,
     hpMax: 10,
+    rogueLevel: 1,
   });
 }
 

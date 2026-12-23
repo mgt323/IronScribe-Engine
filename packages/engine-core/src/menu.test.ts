@@ -7,14 +7,14 @@ import type { ActionRequest, ResolvedRequest, RuleSystem } from './rule-system.j
 import { createInitialState } from './state.js';
 import { createFakeSystem, makeEntity } from './testing/fake-system.js';
 
-const spawn = (id: string, present = true): CoreEvent => ({
+const spawn = (id: string, proximity: 'engaged' | 'gone' = 'engaged'): CoreEvent => ({
   type: 'entity.spawned',
-  entity: makeEntity(id, { present }),
+  entity: makeEntity(id, { proximity }),
 });
 
 function setup(system: RuleSystem = createFakeSystem()): Engine {
   const engine = createEngine({ system, initialState: createInitialState({ seed: 7 }) });
-  engine.commit('setup', [spawn('hero'), spawn('goblin'), spawn('ghost', false)]);
+  engine.commit('setup', [spawn('hero'), spawn('goblin'), spawn('ghost', 'gone')]);
   return engine;
 }
 
@@ -90,5 +90,23 @@ describe('menu', () => {
     engine.commit('hero', [spawn('hero')]);
     expect(engine.menu('hero').targets).toEqual([]);
     expect(code(() => engine.perform(poke('T1')))).toBe('unknown_alias');
+  });
+
+  it('enforces action-scoped validTargets when set', () => {
+    const fake = createFakeSystem();
+    const engine = setup({
+      ...fake,
+      availableActions(state, actorId) {
+        const menu = fake.availableActions(state, actorId);
+        return {
+          actions: menu.actions.map((action) =>
+            action.alias === 'A1' ? { ...action, validTargets: ['T1'] } : action,
+          ),
+          targets: [...menu.targets, { alias: 'T2', entityId: 'ally', label: 'ally' }],
+        };
+      },
+    });
+    expect(() => engine.perform(poke('T1'))).not.toThrow();
+    expect(code(() => engine.perform(poke('T2')))).toBe('unknown_alias');
   });
 });

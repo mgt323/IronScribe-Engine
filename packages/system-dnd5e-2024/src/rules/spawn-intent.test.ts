@@ -78,16 +78,24 @@ describe('resolveDndSpawn', () => {
     expect(ids('giant')).toBe('ambiguous');
   });
 
-  it('refuses to spawn while an encounter is active and changes nothing', () => {
+  it('spawns a reinforcement during an encounter, and can leave one nearby', () => {
     const active = {
       ...state,
       system: { encounter: { round: 1, turnIndex: 0, acted: [], order: [] } },
     };
-    expect(resolveDndSpawn(active, { query: 'wolf', count: 1 }, catalog)).toEqual({
-      status: 'combat_active',
-      query: 'wolf',
-    });
+    const joined = resolveDndSpawn(active, { query: 'wolf', count: 1 }, catalog);
+    expect(joined.status).toBe('matched');
+    if (joined.status !== 'matched') return;
+    expect(joined.entities[0]?.proximity).toBe('engaged');
     expect(active.spawnOrder).toEqual([]);
+    const waiting = resolveDndSpawn(
+      active,
+      { query: 'wolf', count: 1, proximity: 'nearby' },
+      catalog,
+    );
+    expect(waiting.status).toBe('matched');
+    if (waiting.status !== 'matched') return;
+    expect(waiting.entities[0]?.proximity).toBe('nearby');
   });
 
   it('caps a long ambiguous list at 10', () => {
@@ -100,6 +108,23 @@ describe('resolveDndSpawn', () => {
     expect(dragons.candidates.map((candidate) => candidate.id)).toEqual(
       broad.slice(0, 10).map((monster) => monster.id),
     );
+  });
+
+  it('a red dragon query keeps the young red dragon among the candidates', () => {
+    const dragons = resolveDndSpawn(state, { query: 'red dragon', count: 1 }, catalog);
+    expect(dragons.status).toBe('ambiguous');
+    if (dragons.status !== 'ambiguous') return;
+    expect(dragons.candidates.map((candidate) => candidate.id)).toContain('young-red-dragon');
+  });
+
+  it('rejects a turn whose slots add up to more than 10', () => {
+    expect(() =>
+      resolveDndSpawn(state, { query: 'wolf', count: 4, turnTotal: 11 }, catalog),
+    ).toThrow();
+    const allowed = resolveDndSpawn(state, { query: 'wolf', count: 4, turnTotal: 10 }, catalog);
+    expect(allowed.status).toBe('matched');
+    if (allowed.status !== 'matched') return;
+    expect(allowed.entities).toHaveLength(4);
   });
 
   it('an unknown name is not found, and count or attitude outside the rules throws', () => {

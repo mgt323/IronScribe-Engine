@@ -1,6 +1,7 @@
 import { resolveRollMode, rollD20, type Rng } from '@iron-scribe/dice';
 import {
   EngineError,
+  type CoreEvent,
   type Entity,
   type Fact,
   type GameState,
@@ -8,6 +9,7 @@ import {
 } from '@iron-scribe/engine-core';
 
 import type { Catalog } from '../catalog/catalog.js';
+import { readEncounter } from './combat.js';
 import { readConditions, rollEffects } from './conditions.js';
 import { readCreature } from './creature.js';
 
@@ -27,15 +29,47 @@ export interface EncounterState {
   readonly recharged?: readonly string[];
 }
 
-interface Member {
+export interface InitiativeStats {
+  readonly bonus: number;
+  readonly advantage: boolean;
+  readonly disadvantage: boolean;
+}
+
+/** Effective initiative modifier and advantage flags (includes Exhaustion penalty). */
+export function initiativeStats(
+  entity: Entity,
+  catalog: Catalog,
+  surprised = false,
+): InitiativeStats {
+  const view = readCreature(entity, catalog);
+  const effects = rollEffects({ kind: 'initiative', conditions: readConditions(entity) });
+  return {
+    bonus: view.initiativeBonus - effects.penalty,
+    advantage: effects.advantage,
+    disadvantage: effects.disadvantage || surprised,
+  };
+}
+
+/** Rolls one initiative d20 for a creature or a group sharing a `templateRef`. */
+export function rollGroupInitiative(
+  rng: Rng,
+  members: readonly InitiativeStats[],
+): { total: number; mode: string } {
+  const first = members[0];
+  if (!first) throw new EngineError('invalid_combat_state', 'Cannot roll empty initiative group');
+  const mode = resolveRollMode({
+    advantage: members.every((m) => m.advantage),
+    disadvantage: members.some((m) => m.disadvantage),
+  });
+  return { total: rollD20(rng, { mode, modifier: first.bonus }).total, mode };
+}
+
+interface Member extends InitiativeStats {
   readonly entityId: string;
   readonly name: string;
   readonly dex: number;
   readonly spawnIndex: number;
   readonly isCharacter: boolean;
-  readonly bonus: number;
-  readonly advantage: boolean;
-  readonly disadvantage: boolean;
   readonly group: string | null;
 }
 
@@ -46,16 +80,13 @@ function memberOf(
   catalog: Catalog,
 ): Member {
   const view = readCreature(entity, catalog);
-  const effects = rollEffects({ kind: 'initiative', conditions: readConditions(entity) });
   return {
     entityId: entity.id,
     name: view.name,
     dex: view.dexScore,
     spawnIndex,
     isCharacter: view.kind === 'character',
-    bonus: view.initiativeBonus - effects.penalty,
-    advantage: effects.advantage,
-    disadvantage: effects.disadvantage || surprised.has(entity.id),
+    ...initiativeStats(entity, catalog, surprised.has(entity.id)),
     group: view.kind === 'monster' ? entity.templateRef : null,
   };
 }
@@ -64,7 +95,7 @@ function memberOf(
  * SRD 5.2.1, "Initiative": a Dexterity check. Surprised creatures roll with
  * disadvantage. Identical monsters (same `templateRef`) share one roll. Ties break
  * by higher Dexterity score, then the player character, then spawn order.
- * Only living, present creatures take part.
+ * Only living, engaged creatures take part. Nearby creatures stay out of the order.
  */
 export function rollInitiative(
   state: GameState,
@@ -72,6 +103,9 @@ export function rollInitiative(
   surprised: readonly string[],
   catalog: Catalog,
 ): Resolution {
+  if (readEncounter(state) !== null) {
+    throw new EngineError('invalid_combat_state', 'An encounter is already active');
+  }
   for (const id of surprised) {
     if (!state.entities[id]) throw new EngineError('unknown_entity', `Unknown entity: ${id}`);
   }
@@ -79,7 +113,7 @@ export function rollInitiative(
   const members: Member[] = [];
   for (const [spawnIndex, entityId] of state.spawnOrder.entries()) {
     const entity = state.entities[entityId];
-    if (!entity?.present || entity.hp.current <= 0) continue;
+    if (entity?.proximity !== 'engaged' || entity.hp.current <= 0) continue;
     members.push(memberOf(entity, spawnIndex, surprisedIds, catalog));
   }
   const groupRolls = new Map<string, { total: number; mode: string }>();
@@ -88,11 +122,7 @@ export function rollInitiative(
     if (shared) return { member, ...shared };
     const mates =
       member.group === null ? [member] : members.filter((m) => m.group === member.group);
-    const mode = resolveRollMode({
-      advantage: mates.every((m) => m.advantage),
-      disadvantage: mates.some((m) => m.disadvantage),
-    });
-    const result = { total: rollD20(rng, { mode, modifier: member.bonus }).total, mode };
+    const result = rollGroupInitiative(rng, mates);
     if (member.group !== null) groupRolls.set(member.group, result);
     return { member, ...result };
   });
@@ -109,8 +139,17 @@ export function rollInitiative(
     text: mode === 'normal' ? `${member.name} ${total}` : `${member.name} ${total} (${mode})`,
   }));
   const encounter: EncounterState = { round: 1, turnIndex: 0, acted: [], order };
+  const clearUnaware: CoreEvent[] = state.spawnOrder.flatMap((entityId) => {
+    const raw = state.entities[entityId]?.system['unawareOf'];
+    return Array.isArray(raw) && raw.length > 0
+      ? [{ type: 'entity.systemDataSet' as const, entityId, key: 'unawareOf', value: null }]
+      : [];
+  });
   return {
-    events: [{ type: 'state.systemDataSet', key: 'encounter', value: encounter as never }],
+    events: [
+      { type: 'state.systemDataSet', key: 'encounter', value: encounter as never },
+      ...clearUnaware,
+    ],
     facts,
   };
 }

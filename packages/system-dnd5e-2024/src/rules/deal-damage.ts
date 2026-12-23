@@ -44,7 +44,9 @@ export function dealDamage(
   const facts: Fact[] = damageFacts(applied);
   const total = applied.reduce((sum, part) => sum + part.amount, 0);
   const hpAfter = Math.max(0, defender.hp.current - total);
-  facts.push({ key: 'hp', text: `${defender.id} ${String(hpAfter)}/${String(defender.hp.max)}` });
+  if (total > 0) {
+    facts.push({ key: 'hp', text: `${defender.id} ${String(hpAfter)}/${String(defender.hp.max)}` });
+  }
   const events: CoreEvent[] = [];
   if (total > 0) events.push({ type: 'entity.damaged', entityId: defender.id, amount: total });
   if (total > 0 && view.kind === 'character') {

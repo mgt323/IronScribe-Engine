@@ -1,6 +1,11 @@
 import { writeFileSync } from 'node:fs';
 
-import { createEngine, createInitialState, type SpawnRequest } from '@iron-scribe/engine-core';
+import {
+  createEngine,
+  createInitialState,
+  type RuleSystem,
+  type SpawnRequest,
+} from '@iron-scribe/engine-core';
 import type { LlmClient } from '@iron-scribe/llm';
 import { createOrchestrator, type Orchestrator, type TurnResult } from '@iron-scribe/orchestrator';
 import {
@@ -35,6 +40,7 @@ export interface CliSession {
   readonly backstory: string | null;
   readonly archetype: Archetype;
   readonly catalog: Catalog;
+  readonly system: RuleSystem;
   readonly orchestrator: Orchestrator;
 }
 
@@ -66,6 +72,7 @@ export function createCliSession(options: {
     backstory: options.backstory ?? null,
     archetype: options.archetype ?? 'rogue',
     catalog: options.catalog,
+    system,
     orchestrator: createOrchestrator({
       engine,
       system,
@@ -243,15 +250,16 @@ export async function handleCliLine(
           session.orchestrator.runSpawn(parseSpawn(rest), { onNarrationChunk }),
         );
         return false;
-      case '/init':
+      case '/init': {
+        const procedure = session.system.encounterStart?.(
+          session.orchestrator.engine.state,
+          session.actorId,
+        ) ?? { kind: 'initiative', surprised: [] };
         await printTurn(session, writer, (onNarrationChunk) =>
-          session.orchestrator.runProcedureTurn(
-            'initiative',
-            { kind: 'initiative', surprised: [] },
-            { onNarrationChunk },
-          ),
+          session.orchestrator.runProcedureTurn('initiative', procedure, { onNarrationChunk }),
         );
         return false;
+      }
       case '/undo':
         session.orchestrator.undoTurn();
         writer.write('Undone.\n');

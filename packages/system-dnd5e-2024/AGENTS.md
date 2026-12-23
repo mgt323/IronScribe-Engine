@@ -29,9 +29,11 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
 - `readCreature(entity, catalog)` is the shared view: mods, AC, saves, skills,
   initiative (Dexterity modifier only), defenses, condition immunities
 - Menu: `weapon:<id>` for each carried weapon, then character spells (below); `monster:<actionId>` for each
-  melee or ranged monster attack, with `monster:multiattack` first when
-  `expandMultiattack` accepts it (fixed integer steps, no options, all attacks), then supported
-  monster save actions. Targets are other present creatures above 0 HP.
+  melee or ranged monster attack, with Multiattack variants first when
+  `expandMultiattackVariants` accepts them (see 7B.3 below), then supported
+  monster save actions. Targets are other engaged creatures above 0 HP (plus
+  living downed allies when the actor can cast a healing spell; non-healing
+  actions restrict to standing aliases via `validTargets`).
   Incapacitated creatures (including paralyzed, stunned, unconscious) offer nothing
 - `resolve` is `resolveAction` (`resolve-action.ts`), the one dispatcher: weapon and monster attacks,
   Multiattack, monster save actions, character spells. An attack rolls to hit, then damage, then
@@ -49,13 +51,23 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
   `initiative` gives one shared d20 per `templateRef` (ties: total, DEX score,
   player, spawn order). Procedures `advanceTurn`, `advanceRound`, `endEncounter`
   are dice-free. `nextCombatStep` has NPCs follow `chooseNpcAction` (`npc-policy.ts`); null means the player is up or combat is suspended (player down,
-  hostiles alive). `endEncounter` only when no living present hostile remains
+  hostiles alive). `endEncounter` only when no living engaged hostile remains.
+  A nearby hostile is pulled in (`engageNearby`) on round 2+ or once no engaged
+  hostile remains (never for a `dead` or `suspended` hero), rolls initiative, and
+  is inserted into the order: the current turn stays put, and anyone inserted
+  earlier in the round is marked acted. `afterSpawn` does the same for an engaged
+  reinforcement (`joinEncounter`). A `templateRef` already in the order keeps that
+  roll. Both `rollInitiative` and `joinEncounter` share `initiativeStats` /
+  `rollGroupInitiative` (including Exhaustion penalties)
 - `resolveSpawn` priority: exact id/name, `DEFAULT_MONSTER_VARIANTS` (an Iron
-  Scribe UX policy, not SRD), then `catalog.monsters.find`. Refused with
-  `combat_active` during an encounter. A plural is singularized only when
-  that lookup is empty (`wolves` → `wolf`). Ambiguous matches are capped at 10.
+  Scribe UX policy, not SRD), then `catalog.monsters.find`. A spawn during an
+  encounter is a reinforcement (`proximity` `nearby` waits to be engaged).
+  A plural is singularized only when that lookup is empty (`wolves` → `wolf`).
+  Ambiguous matches are capped at 10.
   Count is 1..10. Attitude is `hostile`, `neutral`, or `friendly` (default
-  `hostile`) and is stored on `entity.system.attitude`
+  `hostile`) and is stored on `entity.system.attitude`. `SpawnRequest.turnTotal`,
+  when set, is the sum of every spawn count in the turn and must be from the
+  request's own count up to 10 (`MAX_TURN_SPAWN`)
 - Dying (7B.1, SRD 5.2.1): `entity.system.deathSaves` is `{successes, failures, stable, dead}`
   (null = not dying). Reduced to 0 HP: Unconscious plus a fresh tally; a remainder at or above
   the HP maximum is instant death. Damage at 0 HP: 1 failure (2 on a critical hit), ends
@@ -85,11 +97,19 @@ catalog, allowlist?)`. Spent slots are `entity.system.spellSlotsUsed` (`{ "1": 1
   `onSuccess` of `half` or `none` (`other` is never read as "no damage"). Conditions the stat block adds on a
   failed save (Grappled, Restrained) are not applied yet. `entity.system.usage`
   (`{ expended, counts }`, `usage.ts`) records limited actions: recharge and per-rest actions become
-  expended after one use, per-day actions count uses. Recharge rolls are 7B.3, so an expended
-  action stays off the menu until then. Monster Spellcasting is not on the menu yet
-- A Stealth check is only the check fact (`Stealth N vs DC …, success|failure`).
-  It does not grant Invisible, change Advantage, or spend an action. Hide is
-  Stage 7. `resolve-attack.ts` is unchanged
+  expended after one use, per-day actions count uses. Recharge rolls are implemented in 7B.3
+  (`runRecharge`, rolled at the start of the NPC's turn). Monster Spellcasting is not on the menu yet
+- Hide (7C.3, SRD 5.2.1): a Stealth check is Hide at DC 15 before combat, or
+  during combat when `entity.system.canHide` is true or `unawareOf` is a
+  non-empty list of ids (cover and heavy obscurement are Stage 8). Success
+  grants Invisible and stores the total on `entity.system.hiddenStealthDc`.
+  An opponent whose Passive Perception meets that total spots them immediately.
+  Hide ends when the creature makes an attack roll, casts a verbal spell, or
+  an opponent's Perception check (Search) meets the total. Other Stealth checks
+  stay a fact only. Surprise is Disadvantage on initiative; Invisible is
+  Advantage; both together are a normal roll (`resolveRollMode`).
+  `encounterStart` puts opponents below the Hide total, and ids in `unawareOf`,
+  on the `surprised` list
 - Pure helpers: `abilityModifier`, `proficiencyBonus`, `abilityCheck`,
   `skillCheck`, `savingThrow`, `attackRoll`, `weaponAttackBonus`,
   `rollWeaponDamage`, `rollMonsterDamage`, `applyDefenses`, `rollInitiative`,
@@ -141,3 +161,14 @@ beyond Dexterity. Class features are not actions yet (Innate Sorcery and similar
   hold. Actions by expected damage (save: 0.65 per creature, up to 3; attack: damage x hit chance);
   ties go to Multiattack, then melee, then menu order. A Multiattack splits across two targets when
   the first would fall to one step
+
+## Sneak Attack (Rogue)
+
+- `Character.rogueLevel` (0 = not a Rogue) gives `ceil(level / 2)` d6 (`sneakAttackDice`, 10d6 cap).
+  `sneak-attack.ts` is wired into `attackOnce`; weapon attacks only, finesse or ranged weapons
+- Applies on a hit with Advantage on the roll, or an engaged, conscious (not incapacitated) ally of the
+  attacker (the player side: no attitude or `friendly`) and no Disadvantage. Disadvantage always
+  cancels it, even when Advantage cancelled it out of the d20 (`AttackResult.hadAdvantage/hadDisadvantage`)
+- Once per turn: `entity.system.sneakAttackTurn` is `round:turnIndex`, so a reaction on another
+  creature's turn can use it again. Outside an encounter no turn is tracked
+- Extra dice are added to the weapon damage part (one defense pass), doubled on a critical hit; fact `sneak`

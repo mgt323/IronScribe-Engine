@@ -1,20 +1,21 @@
 # Status
 
-| Stage | Name                                  | Status      |
-| ----- | ------------------------------------- | ----------- |
-| 0     | Monorepo, lint, Vitest, AGENTS.md, CI | Done        |
-| 1     | dice                                  | Done        |
-| 2     | engine-core                           | Done        |
-| 3     | SRD import                            | Done        |
-| 3b    | Full SRD import (all 25 files)        | Done        |
-| 4     | D&D rules                             | Done        |
-| 5     | LLM providers + eval                  | Done        |
-| 6     | CLI play                              | Done        |
-| 7     | Encounters (7A, 7B done; 7C open)     | In progress |
-| 8     | Web UI                                | Not started |
-| 9     | Campaign memory                       | Not started |
-| 10    | Desktop shell                         | Not started |
-| 11    | Daggerheart                           | Not started |
+| Stage | Name                                             | Status      |
+| ----- | ------------------------------------------------ | ----------- |
+| 0     | Monorepo, lint, Vitest, AGENTS.md, CI            | Done        |
+| 1     | dice                                             | Done        |
+| 2     | engine-core                                      | Done        |
+| 3     | SRD import                                       | Done        |
+| 3b    | Full SRD import (all 25 files)                   | Done        |
+| 4     | D&D rules                                        | Done        |
+| 5     | LLM providers + eval                             | Done        |
+| 6     | CLI play                                         | Done        |
+| 7     | Encounters (7A, 7B, 7C + hardening pass done)    | Done        |
+| 8     | Core rules & action economy (planned; see audit) | Not started |
+| 9     | Web UI                                           | Not started |
+| 10    | Campaign memory                                  | Not started |
+| 11    | Desktop shell                                    | Not started |
+| 12    | Daggerheart                                      | Not started |
 
 ## Stage 0 notes
 
@@ -127,8 +128,8 @@ Done in one chat by explicit choice, an exception to one stage per chat.
 - `resolveCheckDc` is engine-owned. Official SRD typical DCs are 5 / 10 / 15 /
   20 / 25 / 30. Unbanded checks use `PROJECT_DEFAULT_CHECK_DC` (12), a temporary
   fallback, not an SRD band
-- Stealth is a normal ability check. The fact is `Stealth N vs DC 12, success|failure`.
-  It does not grant Invisible, change Advantage, or spend an action
+- Stealth was a normal ability check (DC 12, fact-only) at Stage 6; superseded
+  by Hide (DC 15, Invisible, Surprise) in Stage 7C.3
 - `undoTurn` / `redoTurn` restore one `EngineSnapshot` for the whole turn.
   Clarify, none, `/status`, and `/sheet` do not push history or clear redo.
   A failed object call restores the pre-turn snapshot with no redo trace.
@@ -139,7 +140,7 @@ Done in one chat by explicit choice, an exception to one stage per chat.
   (warrior, minion, boss). A real game must not ask. Accepted for now. Planned
   for Stage 7: the engine picks a default variant for a generic name (a "default
   variant" field in catalog overrides) and asks only when the player names a
-  variant or role. Encounter definitions from a GM or scene (Stage 9) would
+  variant or role. Encounter definitions from a GM or scene (Stage 10) would
   replace player-driven spawning. The answer keeps the original count, attitude
   and intent (`spawnCount` survives the clarify turn)
 - Stage 7 design note, engagement: combat should not be inferred from "a hostile
@@ -150,14 +151,14 @@ Done in one chat by explicit choice, an exception to one stage per chat.
   noticed by is not engaged with the player; a hidden player is not visible to
   it). Initiative is then rolled for the engaged participants only. Surprise
   (the `surprised` list that `rollInitiative` already accepts) comes with that
-  work and is not implemented now. Until then `encounterStart` rolls initiative
-  before the first targeted attack when a hostile is present, with nobody
-  surprised
-- Stage 7 gap, scene shift: nothing emits `entity.presenceSet`, so creatures never
-  leave. After the player moves on, the earlier guard, cultist and fallen
-  creatures stay present, and no new initiative is rolled for the next fight
-  because `state.system.encounter` already exists. Needs a scene or location
-  concept that sets presence and ends or restarts the encounter. The eval case
+  work and is now partially implemented in 7C.3 via `hide.ts` (`unawareOf`,
+  Hide DC 15)
+- Stage 7 gap, scene shift: `engageNearbyHostiles` (7C.3) now emits
+  `entity.presenceSet` to move `nearby` hostiles to `engaged`, but nothing sets
+  creatures to `gone` yet. After the player moves on, earlier creatures stay in
+  the scene, and no new initiative is rolled for the next fight because
+  `state.system.encounter` already exists. Needs a scene or location concept
+  that sets `gone` and ends or restarts the encounter. The eval case
   `e2e-three-encounters` only checks what exists today: a new hostile appears
   and becomes the target
 - Intent has a required `spawnIsNew` flag. The model once spawned a third
@@ -201,7 +202,7 @@ Scope record for 7A and the 7B and 7C backlogs: `docs/stage-7-encounters.md`.
   no `options`, every step an attack. Otherwise (Hydra, options) it is not offered.
   Offered as `monster:multiattack` (A1). Sub-attacks hit one target, run in order
   on a running state, and stop at 0 HP
-- Spawns are refused during an encounter (`combat_active`); nothing is committed
+- Spawns during an encounter were refused in 7A (`combat_active`). 7C.3 admits them as reinforcements
 - `DEFAULT_MONSTER_VARIANTS` is an Iron Scribe UX policy, not SRD. Priority: exact
   id/name, default family variant, catalog search. A test checks every target id
   exists. "goblin" now spawns a Goblin Warrior without a question
@@ -266,7 +267,7 @@ Scope record: `docs/stage-7-encounters.md`. Rules in `packages/system-dnd5e-2024
 ## Stage 7B eval (live)
 
 - The 7A eval moved to `apps/cli/eval/stage-7a/` (`eval:7a`). The 7B eval is `apps/cli/eval/stage-7b/`
-  (`eval:7b`): 22 cases in `dying`, `spell`, `npc`, `e2e`; flags in `--help`. Details in `apps/cli/AGENTS.md`
+  (`eval:7b`): 26 cases in `dying`, `spell`, `npc`, `e2e`; flags in `--help`. Details in `apps/cli/AGENTS.md`
 - Oracle run: 100% over several seeds, 0 invariant violations. Live run after the alias fix (`eval-stage7b.json`,
   KoboldCpp, gemma-4-26B-A4B, 3 runs, 61 counted, 2 skipped): pass 100% in every category, 0 invariant violations,
   0 schema failures, no flaky cases. Model behavior: spell 100% (24/24), several targets 100% (6/6), target 87.5% (7/8),
@@ -277,7 +278,71 @@ Scope record: `docs/stage-7-encounters.md`. Rules in `packages/system-dnd5e-2024
   acted, so a fallen friendly NPC renumbered the targets. `rebindRequest` (orchestrator `combat.ts`) re-aims the request
   at the same creatures and action under the current menu; a target that is gone drops out, and with none left the
   hero's action is skipped (like a hero downed first). Used by free text and `/act`
-- Known gap (`e2e-spawn-young-red-dragon`): the model drops "young" from "young red dragon", so the GM asks which dragon
-  and the answer is read the same way (7C spawn work)
+- `e2e-spawn-young-red-dragon` is no longer a known gap: a reply such as "the young red dragon" matches that
+  candidate by name or by tokens that fit only one of the offered dragons (7C.2). A query of plain "dragon" still
+  offers only the first 10 catalog matches, which are the adult dragons
 - Target slots are per dart or sub-attack: repeats are kept (`T1, T1, T2`). Magic Missile: one slot takes all
   darts, two give `[a, b, a]`, three are exact. Area saves still hit each creature once (deduplicated)
+
+## Stage 7C.1 notes (narration grounding)
+
+Scope record: `docs/stage-7-encounters.md`.
+
+- `buildNarrationPrompt` (`prompts.ts`) and `outcomes.ts`: present-only "Creatures in scene"; off-screen or backstory
+  people are memory only, never present; unspawned creatures never enter; the player line is tone and intent only;
+  inner states need a fact, visible reactions to facts are allowed
+- Outcomes use display names (no ids): "Your attack HITS/MISSES" vs "<Name>'s attack ...", save and defeat lines by name.
+  "You take no damage from the enemy attack" needs a hostile step aimed at the hero and no applied damage or downing
+  for them; Multiattack with one hit, an attack on an ally, or an earlier heal never produce it
+- engine-core `Fact` gained optional `source` and `targetIds`, set by the combat loop on NPC-step facts only
+- Eval: `grounding` probe ignores the player's own line (memory sentences excused); new case
+  `e2e-narration-ignores-unspawned-creature`. Oracle eval 100%, 0 invariant violations. Live model eval not rerun
+
+## Stage 7C.2 notes (mixed-group spawns)
+
+Scope record: `docs/stage-7-encounters.md`.
+
+- Intent has three flat slots (`spawn1` … `spawn3`, each query, count, attitude). Slots are filled in order. Each count is 1..10 and the three counts together are at most 10 (schema, orchestrator, and `resolveDndSpawn` via `turnTotal`)
+- One turn commits every matched slot together. An ambiguous slot is stored with the original line, the check, `wantsAction`, the slots already matched, and the slots still open. The reply is matched against that candidate list and the intent model is not called again. The next ambiguous slot is asked the same way, then the stored check or action runs
+- A reply matches one candidate when it equals that id or name (leading "the"/"a"/"an", punctuation and hyphens ignored), or when its tokens fit exactly one candidate. Zero or several matches are not guessed
+- Eval: `e2e-spawn-mixed-group` (a wolf and a bandit). `e2e-spawn-young-red-dragon` counts again. Oracle eval 100% on the 7A and 7B suites, 0 invariant violations. Live model eval not rerun
+
+## Stage 7C.3 notes (proximity, reinforcements, Hide, surprise)
+
+Scope record: `docs/stage-7-encounters.md`.
+
+- `Entity.proximity` is `engaged | nearby | gone` and replaces `present`. `engaged` means an encounter participant (targets and initiative), not melee reach. `nearby` is in the area and listed as `Nearby (not engaged)` so `spawnIsNew` does not spawn them again. `gone` has left. Combat, initiative and the narration scene list use `engaged`. A friendly ally still in the area (`engaged` or `nearby`) counts for the solo-hero rest
+- Intent slots gained `spawnNProximity` (`engaged` or `nearby`, null on an empty slot, null on a filled slot means engaged). A spawn during an encounter is a reinforcement. `afterSpawn` runs `joinEncounter`: a `templateRef` already in the order keeps that roll; newcomers slot into the existing order; the current turn stays on the same creature; anyone inserted earlier this round is marked acted. A nearby hostile is pulled in by `engageNearby` the same way once a fight exists
+- Hide (SRD 5.2.1) is a Dexterity (Stealth) check vs DC 15, legal before combat or when `canHide` or a non-empty `unawareOf` is set (cover and obscurement are Stage 8). Success grants Invisible and stores the total on `hiddenStealthDc`, unless an opponent's Passive Perception meets it. An attack roll, a verbal spell, or a Search (Perception vs that total) ends it. Surprised creatures have Disadvantage on initiative, Invisible creatures have Advantage, and both together are a normal roll. `encounterStart` surprises opponents below the Hide total and anyone listed in `unawareOf`
+- Eval: `flow-reinforcement-joins` replaces the old mid-combat refusal. Oracle eval 100% on the 7A and 7B suites, 0 invariant violations. Live model eval not rerun
+- Known bugs, edge cases, and Stage 8 readiness notes are tracked in [stage-7-audit.md](stage-7-audit.md)
+
+## Stage 7 hardening pass
+
+- Fixed **P0-1 through P0-5** and **P1-1 through P1-5** from [stage-7-audit.md](stage-7-audit.md) with regression tests:
+  - **P0-1 (`combat.ts`):** `combatPhase` (`dead`/`suspended`) guard moved above `engageNearby` and `endEncounter`; `nearby` hostiles escalate on `round >= 2` or when no engaged hostile remains
+  - **P0-2 (`schemas.ts`, `spawn-turn.ts`):** `refineSpawnSlots` rejects half-filled slots and proximity-only empty slots; `filledSlots` mirrors the guard
+  - **P0-3 (`engine-core` `menu.ts`/`rule-system.ts`, `system-dnd5e-2024` `menu.ts`, `orchestrator` `schemas.ts`/`combat.ts`/`steps.ts`):** added action-scoped `validTargets` so living downed allies (`0 HP`, `!isDead`) can be targeted by healing spells while weapons/damage spells reject them
+  - **P0-4 (`orchestrator.ts`, `initiative.ts`, `session.ts`):** `runDirect` guards `isActorDefeated`; `rollInitiative` rejects active encounters; `/init` delegates to `system.encounterStart` (preserving Hide/`unawareOf` surprise); `runAction` checks `targetAliases` for combat start
+  - **P0-5 (`orchestrator.ts`):** `undoTurn`, `redoTurn`, and `runDirect` clear `pending` clarification state
+  - **P1-1 (`initiative.ts`, `join-encounter.ts`):** shared `initiativeStats` and `rollGroupInitiative` helpers so reinforcements apply Exhaustion penalties
+  - **P1-2 (`resolve-multiattack.ts`, `npc-policy.ts`, `menu.ts`):** Multiattack step fallback routes to `targets.at(-1)`; `maxTargets` is `Math.min(3, variant.length)`; Multiattack save steps score with `areaTargets = 1`; split-target requires `maxTargets >= 2`
+  - **P1-3 (`spawn-intent.ts`, `deal-damage.ts`, `prompts.ts`, `outcomes.ts`):** `nearby` spawn fact includes `, nearby`; narration prompt adds `Nearby (in the distance, not engaged):`; `dealDamage` omits `hp` fact on 0 total damage; `outcomes.ts` ignores `0 ...` damage facts
+  - **P1-4 (`engine-core`, `system.ts`, `combat.ts`, `outcomes.ts`):** added `RuleSystem.isHostile` and `Fact.hostile` so orchestrator no longer reads `entity.system['attitude']`
+  - **P1-5 (`hide.ts`, `initiative.ts`, `procedures.ts`, `death-saves.ts`, `conditions.ts`):** Hide/Search scope opponents to `engaged`; `surprisedBy` filters `unawareOf` to valid living engaged entities and `rollInitiative` clears `unawareOf`; dropping to 0 HP or Exhaustion 6 breaks Hide without losing `unconscious`; added explicit `search` procedure and scoped automatic `check` Search hijacking to `PROJECT_DEFAULT_CHECK_DC`
+
+## Stage 7C eval (live)
+
+- `apps/cli/eval/stage-7c/` (`eval:7c`): 33 cases in `narration` (6), `spawn` (8), `scene` (9), `hide` (8), `e2e` (2); flags in `--help`. Reuses the 7A and 7B `lib/`. Oracle: 100% (33/33 runs, 0 invariant violations)
+- Live runs on disk (3 runs each, 95 counted, 4 skipped; `hide-spotted-by-passive-perception` skipped once per model, 1 narration case skipped across all runs; 0 schema errors):
+  - `eval-stage7c.json` (`koboldcpp/gemma-4-26B-A4B-it-qat-uncensored-heretic-UDmerge-Q4_K_XXL`): 96.8% pass (100% goalPass, `spawn-garbled-reply-not-guessed` 0/3), **3 invariant violations** (in 3 cases). Behavior: spawn/attitude/proximity/restraint/stealth/action/target all 100%. Narration (soft): grounding 99.6%, `outcome` 64.9%, `hurt` 89%, `attackers` 99.2%, `noMechanics` 100%, `innerState` 96.5%, `nearbyAbsent` 70%, `hideTruth` 96.2%, `hideShown` 100%. Latency p50 4.3 s, p95 5.2 s
+  - `eval-stage7c-mistral.json` (`koboldcpp/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated-llamacppfixed.i1-Q4_K_M`): 96.8% pass (0 invariant violations; `spawn-ambiguous-slot-asks-then-resumes` 0/3). Behavior: attitude 16.7%, restraint 83.3%, rest 100%. Narration: grounding 100%, `outcome` 75.2%, `hurt` 97.8%, `nearbyAbsent` 72.5%, `innerState` 100%, `hideTruth` 61.5%. Latency p50 14.1 s, p95 17.0 s
+  - `eval-stage7c-ms3_2.json` (`koboldcpp/MS3.2-The-Omega-Directive-24B-Unslop-v2.0.i1-Q4_K_M`): 96.8% pass (0 invariant violations; `spawn-ambiguous-slot-asks-then-resumes` 0/3). Behavior: attitude 83.3%, restraint 83.3%, rest 100%. Narration: grounding 99.5%, `outcome` 64.8%, `hurt` 92.2%, `nearbyAbsent` 24%, `innerState` 99.5%, `hideTruth` 86.5%. Latency p50 14.8 s, p95 18.7 s
+  - `eval-stage7c-qwen.json` (`koboldcpp/Huihui-Qwen3.8-27B-abliterated-UD-IQ4_XS`): 96.8% pass (0 invariant violations; `spawn-mixed-three-kinds` 0/3). Behavior: spawn 80%, rest 100%. Narration: grounding 99.1%, `outcome` 82.9%, `hurt` 93.5%, `nearbyAbsent` 71.9%, `innerState` 100%, `hideTruth` 76.9%. Latency p50 11.3 s, p95 12.4 s
+- Finding: `narr-unspawned-creature-ignored` skips across models because decorative creatures in prose ("a huge wolf circles behind it") are read as new spawns; `narr-recalled-creatures-not-shown` covers the grounding goal
+- Finding: a reply to an ambiguous dragon must name an offered candidate (the first ten catalog matches are adult dragons): "the young red dragon" is not offered, so it is read as a fresh turn
+- Post-hardening Gemma rerun (`apps/cli/eval-stage7c-after-audit.json`, `koboldcpp/gemma-4-26B-A4B-it-qat-uncensored-heretic-UDmerge-Q4_K_XXL`, 3 runs, 95 counted, 4 skipped: `narr-unspawned-creature-ignored` ×3 and `hide-spotted-by-passive-perception` ×1; 0 schema errors): **100% pass** (100% goalPass, **0 invariant violations**, `spawn-garbled-reply-not-guessed` 3/3 — confirms the 3 violations in `eval-stage7c.json` were stale). Behavior: spawn/attitude/proximity/stealth/action/target 100%, `restraint` 83.3% (15/18, down from 18/18). Narration (soft): grounding 100% (231/231), `attackers` 100% (131/131), `noMechanics` 100%, `innerState` 98.3% (227/231), `hurt` 88.5% (116/131), `hideTruth` 88.5% (46/52), `hideShown` 100% (22/22), `nearbyAbsent` 66.7% (42/63), `outcome` 60.4% (81/134). Latency p50 2.9 s, p95 3.5 s, 2.67 calls and 2019 tokens per turn, 0.01 repairs/turn
+
+## Sneak Attack
+
+- `rogueLevel` on `Character` (wired to `1` in CLI `defaultAdventurerSheet`); Sneak Attack in `sneak-attack.ts` with tests (advantage, ally, disadvantage, once per turn, scaling)

@@ -9,7 +9,11 @@ or concrete system packages.
 ## Public interface
 
 - `createInitialState({ seed })`, `GameState` (`rng`, `entities`, `spawnOrder`,
-  global `system` bag), `Entity` (hp, per-entity `system` bag)
+  global `system` bag), `Entity` (hp, per-entity `system` bag, `proximity`:
+  `engaged` | `nearby` | `gone`). `engaged` is an encounter participant, not
+  melee reach. `nearby` is in the area but not in the fight. `gone` has left.
+  `entity.presenceSet` writes `proximity`. An actor who is `gone` is
+  `actor_not_present`
 - `createEngine({ system, initialState })` -> `Engine`: `state`, `commits`,
   `canUndo`, `canRedo`, `menu(actorId)`, `perform(ActionRequest)`,
   `runProcedure(label, Procedure)`, `commit(label, events)` (request and
@@ -31,14 +35,21 @@ actorId)` (the procedure that ends a turn taken by acting). Optional
   `playerTurnProcedure(state, actorId)` (the actor's whole turn when no menu applies,
   e.g. a death save) and `isActorDefeated(state, actorId)` (terminal: the hero is dead)
 - Several targets (7B.2): `ActionRequest.targetAliases` (optional list; `targetAlias`, if also
-  set, must be its first entry), `MenuAction.maxTargets` (default 1). `validateRequest` dedupes,
-  checks every alias, rejects more than `maxTargets` (`unexpected_target`), and returns
-  `ResolvedRequest` with `target` (first) and `targets` (all, in order, `[]` when none)
+  set, must be its first entry), `MenuAction.maxTargets` (default 1). `validateRequest` preserves
+  repeated aliases (e.g. `T1, T1, T2` for per-dart Magic Missile slots), checks every alias,
+  rejects more than `maxTargets` (`unexpected_target`), and returns `ResolvedRequest` with `target`
+  (first) and `targets` (all, in order, `[]` when none)
+- `Fact` is `{ key, text }` plus optional `source` and `targetIds`, set only by the orchestrator on facts an NPC
+  step produced (who acted, who it was aimed at). Rule systems never set them.
 - `CheckDcContext` is typed (`actorId`, `ability`, `skill`, optional
   `procedureId`, optional `difficulty` band). No free-form model text
 - `SpawnRequest.attitude` is an optional string. The concrete ruleset validates
-  it. `SpawnResolution` is `matched`, `not_found`, `ambiguous`, or `combat_active` (spawn refused,
-  nothing changed)
+  it. Optional `turnTotal` is the sum of every spawn count in the turn (this
+  request included); absent means this request is the whole turn. Optional
+  `proximity` is `engaged` (default) or `nearby`. `SpawnResolution` is `matched`,
+  `not_found`, `ambiguous`, or `combat_active` (spawn refused, nothing changed).
+  Optional `afterSpawn(state, entityIds)` returns a procedure that adds engaged
+  reinforcements to an encounter already under way, or null
 - `Procedure` is `{ kind, ...payload }` with JSON-safe values
 - `EngineError` with a `code`
 

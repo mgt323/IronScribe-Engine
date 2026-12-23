@@ -33,6 +33,8 @@ export const Character = z.strictObject({
   armor: z.string().nullable(),
   shield: z.boolean(),
   hpMax: z.number().int().positive(),
+  /** Rogue class level (0 = not a Rogue). Gives Sneak Attack dice: ceil(level / 2) d6. */
+  rogueLevel: z.number().int().min(0).max(20).default(0),
   /** Null for a character who casts nothing. */
   spellcastingAbility: Ability.nullable().default(null),
   /** Catalog spell ids. Cantrips cost nothing; prepared spells spend a slot of their level. */
@@ -77,7 +79,7 @@ export function characterToEntity(
     id: entityId,
     name: options?.name ?? 'Adventurer',
     templateRef: null,
-    present: true,
+    proximity: 'engaged',
     hp: { current: parsed.hpMax, max: parsed.hpMax },
     system: { character: parsed },
   };

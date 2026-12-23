@@ -18,6 +18,8 @@ export interface MenuAction {
   readonly needsTarget: boolean;
   /** How many distinct targets the action takes (area effects, Magic Missile). Default 1. */
   readonly maxTargets?: number;
+  /** When set, only these target aliases from `ActionMenu.targets` are legal for this action. */
+  readonly validTargets?: readonly string[];
 }
 
 export interface MenuTarget {
@@ -57,6 +59,15 @@ export interface ResolvedRequest {
 export interface Fact {
   readonly key: string;
   readonly text: string;
+  /**
+   * Set by the orchestrator on facts an NPC's step produced: who acted. Rules never set it.
+   * Lets narration attribute outcomes without parsing text.
+   */
+  readonly source?: EntityId;
+  /** With `source`: the creatures that step was aimed at (resolved from the NPC's menu). */
+  readonly targetIds?: readonly EntityId[];
+  /** With `source`: true when the acting creature is hostile to the player. */
+  readonly hostile?: boolean;
 }
 
 export interface Resolution {
@@ -69,6 +80,13 @@ export interface SpawnRequest {
   readonly query: string;
   readonly count: number;
   readonly attitude?: string;
+  /**
+   * Combined count of every spawn in this turn, including this request.
+   * Absent means this request is the whole turn. The rules reject a total above their cap.
+   */
+  readonly turnTotal?: number;
+  /** `engaged` joins a fight. `nearby` stays in the area until the rules escalate them. Default engaged. */
+  readonly proximity?: 'engaged' | 'nearby';
 }
 
 export interface SpawnCandidate {
@@ -127,6 +145,11 @@ export interface RuleSystem {
   /** Name a catalog entry. 0 or many matches ask the user; one match returns entities to spawn. */
   resolveSpawn?(state: GameState, request: SpawnRequest): SpawnResolution;
   /**
+   * After a spawn commits during an encounter. Returns the procedure that adds
+   * engaged reinforcements to the existing order, or null when nobody joins.
+   */
+  afterSpawn?(state: GameState, entityIds: readonly EntityId[]): Procedure | null;
+  /**
    * Called before a targeted action. Returns the procedure that opens combat
    * (e.g. initiative) when the action starts a fight that is not under way yet.
    */
@@ -150,5 +173,7 @@ export interface RuleSystem {
   playerTurnProcedure?(state: GameState, actorId: EntityId): Procedure | null;
   /** True when the actor is out of the game for good (D&D: dead). Terminal. */
   isActorDefeated?(state: GameState, actorId: EntityId): boolean;
+  /** True when `entityId` is hostile to the player side (used by narration attribution). */
+  isHostile?(state: GameState, entityId: EntityId): boolean;
   applySystemEvent?(state: GameState, event: SystemEvent): GameState;
 }

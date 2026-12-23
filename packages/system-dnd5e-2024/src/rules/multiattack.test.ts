@@ -139,14 +139,14 @@ describe('Multiattack resolution', () => {
   }
   const hit = [15, 6, 6]; // d20 15 beats AC 10; 2d6+5 = 17
 
-  it('sends sub-step i to target i, and the rest to the first target', () => {
+  it('sends sub-step i to target i, and the rest to the last target', () => {
     const state = scene(monsterToEntity(template('aboleth'), 'abo'), pc('p1'), pc('p2'));
-    // Tentacle on p1, Tentacle on p2, Consume Memories (3d6 = 3) on p1, who fails the save.
+    // Tentacle on p1, Tentacle on p2, Consume Memories (3d6 = 3) on p2, who fails the save.
     const { resolution, next } = run(state, ['p1', 'p2'], [...hit, ...hit, 1, 1, 1, 1]);
     expect(resolution.facts.filter((f) => f.key === 'attack')).toHaveLength(2);
-    expect(resolution.facts.find((f) => f.key === 'save')?.text).toContain('p1 Intelligence save');
-    expect(next.entities['p1']?.hp.current).toBe(200 - 17 - 3);
-    expect(next.entities['p2']?.hp.current).toBe(200 - 17);
+    expect(resolution.facts.find((f) => f.key === 'save')?.text).toContain('p2 Intelligence save');
+    expect(next.entities['p1']?.hp.current).toBe(200 - 17);
+    expect(next.entities['p2']?.hp.current).toBe(200 - 17 - 3);
   });
 
   it('skips steps once the chosen target is down; nobody unchosen is hit', () => {

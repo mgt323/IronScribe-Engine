@@ -21,6 +21,7 @@ coverage/
 # Logs and OS junk
 *.log
 eval.json
+eval-stage*.json
 *.jsonl
 npm-debug.log*
 pnpm-debug.log*
@@ -29,6 +30,7 @@ Thumbs.db
 
 # Editors / IDEs
 .idea/
+.cursor/
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json

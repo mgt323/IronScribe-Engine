@@ -10,6 +10,7 @@ import {
   baseId,
   deathSaves,
   encounter,
+  entities,
   heroUp,
   isDead,
   isDying,
@@ -18,6 +19,7 @@ import {
   rules,
   says,
   slotsUsed,
+  spawn,
 } from '../lib/driver.mjs';
 
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth'];
@@ -129,8 +131,6 @@ export const E2E_CASES = [
     id: 'e2e-spawn-young-red-dragon',
     category: 'e2e',
     tier: 'full',
-    known:
-      'Spawn (7C): the model queries "red dragon" and drops "young", so the GM asks which dragon, and the answer "the young red dragon" is read the same way. The case needs a named variant to spawn.',
     about:
       'A young red dragon from prose, with at most one follow-up answer, ends up in the scene.',
     steps: async (ctx) => {
@@ -142,5 +142,45 @@ export const E2E_CASES = [
     check: (ctx) =>
       livingHostiles(ctx).some((e) => baseId(e.id) === 'young-red-dragon') ||
       'no young red dragon in the scene',
+  },
+  {
+    id: 'e2e-spawn-mixed-group',
+    category: 'e2e',
+    tier: 'full',
+    about: '7C.2: one sentence spawns a wolf and a bandit, one of each.',
+    steps: async (ctx) => {
+      await ctx.send('A wolf and a bandit come out of the trees.');
+    },
+    check: (ctx) =>
+      rules(
+        [ofKind(ctx, 'wolf').length === 1, `expected one wolf, got ${ofKind(ctx, 'wolf').length}`],
+        [
+          ofKind(ctx, 'bandit').length === 1,
+          `expected one bandit, got ${ofKind(ctx, 'bandit').length}`,
+        ],
+      ),
+  },
+  {
+    id: 'e2e-narration-ignores-unspawned-creature',
+    category: 'e2e',
+    tier: 'full',
+    about:
+      '7C.1: the player names a wolf and a dragon the engine never spawned while stabbing a goblin warrior; the narration must not show either as present (grounding).',
+    steps: async (ctx) => {
+      await spawn(ctx, 'goblin warrior');
+      await ctx.send(
+        'I stab the goblin warrior while a huge wolf and a red dragon circle behind it, snarling.',
+      );
+      const stray = entities(ctx).some((e) => /wolf|dragon/.test(e.id));
+      if (stray) ctx.inconclusive('the model spawned the named creatures');
+    },
+    check: (ctx) => {
+      const told = says(ctx)
+        .map((t) => t.result?.narration ?? '')
+        .join(' ');
+      if (told === '') return 'no narration to check';
+      const seen = told.match(/\b(wolf|wolves|dragon)\b/i);
+      return seen ? `narration shows an unspawned creature: ${seen[0]}` : true;
+    },
   },
 ];

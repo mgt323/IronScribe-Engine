@@ -25,9 +25,18 @@ import {
 const intent = (value: Record<string, unknown>) => JSON.stringify(value);
 const idle = {
   spawnIsNew: true,
-  spawnQuery: null,
-  spawnCount: null,
-  spawnAttitude: null,
+  spawn1Query: null,
+  spawn1Count: null,
+  spawn1Attitude: null,
+  spawn2Query: null,
+  spawn2Count: null,
+  spawn2Attitude: null,
+  spawn3Query: null,
+  spawn3Count: null,
+  spawn3Attitude: null,
+  spawn1Proximity: null,
+  spawn2Proximity: null,
+  spawn3Proximity: null,
   checkAbility: null,
   checkSkill: null,
   wantsAction: false,
@@ -64,7 +73,7 @@ describe('cli play', () => {
     });
   });
 
-  it('plays the armory scene without treating stealth as Hide', async () => {
+  it('plays the armory scene and treats pre-combat stealth as Hide', async () => {
     const catalog = loadCatalog();
     const sheet = defaultAdventurerSheet();
     expect(sheet.hpMax).toBe(10);
@@ -78,17 +87,17 @@ describe('cli play', () => {
       {
         text: intent({
           ...idle,
-          spawnQuery: 'dragon',
-          spawnCount: 1,
-          spawnAttitude: 'hostile',
+          spawn1Query: 'dragon',
+          spawn1Count: 1,
+          spawn1Attitude: 'hostile',
         }),
       },
       {
         text: intent({
           ...idle,
-          spawnQuery: 'goblin warrior',
-          spawnCount: 1,
-          spawnAttitude: 'hostile',
+          spawn1Query: 'goblin warrior',
+          spawn1Count: 1,
+          spawn1Attitude: 'hostile',
         }),
       },
       { text: 'A goblin warrior is here.' },
@@ -164,19 +173,14 @@ describe('cli play', () => {
     const rngBefore = engine.state.rng;
     await handleCliLine(session, 'I sneak up and stab the goblin.', out);
     const sneak = session.orchestrator.logs.at(-1);
-    expect(sneak?.facts.map((fact) => fact.text).join('\n')).toMatch(
-      /Stealth \d+ vs DC 12, (success|failure)/,
-    );
-    expect(sneak?.facts.map((fact) => fact.text).join('\n')).toMatch(
-      /vs AC 15, (hit|miss|critical hit)/,
-    );
+    const told = sneak?.facts.map((fact) => fact.text).join('\n') ?? '';
+    expect(told).toMatch(/Stealth \d+ vs DC 15, (success|failure)/);
+    expect(told).toMatch(/vs AC 15, (hit|miss|critical hit)/);
     expect(sneak?.commits.some((commit) => commit.request?.actionAlias === 'A1')).toBe(true);
-    expect(
-      sneak?.commits.some((commit) =>
-        commit.events.some((event) => event.type === 'entity.systemDataSet'),
-      ),
-    ).toBe(false);
-    expect(readConditions(hero).ids).not.toContain('invisible');
+    // The attack roll ends Hide, so Invisible does not survive the turn.
+    const after = engine.state.entities['hero'];
+    if (!after) throw new Error('missing hero');
+    expect(readConditions(after).ids).not.toContain('invisible');
     expect(out.text()).toContain('Steel flashes.');
     const hpAfter = engine.state.entities['goblin_warrior_1']?.hp.current;
     const rngAfter = sneak?.rngAfter;
@@ -193,11 +197,11 @@ describe('cli play', () => {
     const catalog = loadCatalog();
     const llm = createScriptedLlmClient([
       {
-        text: intent({ ...idle, spawnQuery: 'wolf', spawnCount: 1, spawnAttitude: 'hostile' }),
+        text: intent({ ...idle, spawn1Query: 'wolf', spawn1Count: 1, spawn1Attitude: 'hostile' }),
       },
       { text: 'A wolf pads in.' },
       {
-        text: intent({ ...idle, spawnQuery: 'dragon', spawnCount: 1, spawnAttitude: 'hostile' }),
+        text: intent({ ...idle, spawn1Query: 'dragon', spawn1Count: 1, spawn1Attitude: 'hostile' }),
       },
     ]);
     const session = createCliSession({

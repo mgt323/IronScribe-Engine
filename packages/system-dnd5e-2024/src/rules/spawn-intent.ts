@@ -14,6 +14,8 @@ import type { Monster } from '../catalog/schema-monster.js';
 
 export const DndAttitude = z.enum(['hostile', 'neutral', 'friendly']);
 export const DndSpawnCount = z.number().int().min(1).max(10);
+/** Every slot in one turn, added together. */
+export const MAX_TURN_SPAWN = 10;
 export const MAX_AMBIGUOUS_CANDIDATES = 10;
 
 const IRREGULAR_PLURAL: Readonly<Record<string, string>> = {
@@ -47,10 +49,16 @@ function nextEntityId(state: GameState, templateId: string, used: Set<string>): 
   return id;
 }
 
-function spawnOne(template: Monster, id: string, attitude: string) {
+function spawnOne(
+  template: Monster,
+  id: string,
+  attitude: string,
+  proximity: 'engaged' | 'nearby',
+) {
   const entity = monsterToEntity(template, id);
   return {
     ...entity,
+    proximity,
     system: { ...entity.system, attitude },
   };
 }
@@ -82,7 +90,8 @@ function matchTemplates(catalog: Catalog, query: string): readonly Monster[] {
 
 /**
  * One catalog match spawns `count` copies. Zero or many matches do not.
- * No spawn happens while an encounter is active (Stage 7a has no reinforcements).
+ * A spawn during an encounter is a reinforcement. Engaged ones join the order
+ * through `afterSpawn`; nearby ones wait until a fight pulls them in.
  */
 export function resolveDndSpawn(
   state: GameState,
@@ -90,9 +99,14 @@ export function resolveDndSpawn(
   catalog: Catalog,
 ): SpawnResolution {
   const count = DndSpawnCount.parse(request.count);
+  const turnTotal = request.turnTotal ?? count;
+  if (!Number.isInteger(turnTotal) || turnTotal < count || turnTotal > MAX_TURN_SPAWN) {
+    throw new EngineError('invalid_amount', 'A turn can spawn at most 10 creatures');
+  }
   const attitude = DndAttitude.parse(request.attitude ?? 'hostile');
-  if (state.system['encounter'] != null) {
-    return { status: 'combat_active', query: request.query };
+  const proximity = request.proximity ?? 'engaged';
+  if (proximity !== 'engaged' && proximity !== 'nearby') {
+    throw new EngineError('invalid_entity', 'Spawn proximity must be engaged or nearby');
   }
   const matches = matchTemplates(catalog, request.query);
   if (matches.length === 0) return { status: 'not_found', query: request.query };
@@ -110,14 +124,14 @@ export function resolveDndSpawn(
   if (!template) throw new EngineError('invalid_entity', 'missing monster template');
   const used = new Set<string>();
   const entities = Array.from({ length: count }, () =>
-    spawnOne(template, nextEntityId(state, template.id, used), attitude),
+    spawnOne(template, nextEntityId(state, template.id, used), attitude, proximity),
   );
   return {
     status: 'matched',
     entities,
     facts: entities.map((entity) => ({
       key: 'spawn',
-      text: `spawn: ${entity.id} (${entity.name}) ${String(entity.hp.current)}/${String(entity.hp.max)} HP, AC ${String(template.ac)}, ${attitude}`,
+      text: `spawn: ${entity.id} (${entity.name}) ${String(entity.hp.current)}/${String(entity.hp.max)} HP, AC ${String(template.ac)}, ${attitude}${proximity === 'nearby' ? ', nearby' : ''}`,
     })),
   };
 }

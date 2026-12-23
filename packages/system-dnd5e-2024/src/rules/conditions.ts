@@ -109,8 +109,10 @@ export function conditionEvents(
 /** SRD 5.2.1, "Exhaustion": level 6 is death. A character is unconscious and dead; any creature is at 0 HP. */
 function exhaustionDeath(entity: Entity, next: ConditionState): CoreEvent[] {
   const isCharacter = entity.system['character'] !== undefined;
+  const wasHidden = typeof entity.system['hiddenStealthDc'] === 'number';
+  const baseIds = wasHidden ? next.ids.filter((id) => id !== 'invisible') : next.ids;
   const ids =
-    isCharacter && !next.ids.includes('unconscious') ? [...next.ids, 'unconscious'] : next.ids;
+    isCharacter && !baseIds.includes('unconscious') ? [...baseIds, 'unconscious'] : baseIds;
   const events: CoreEvent[] = [
     {
       type: 'entity.systemDataSet',
@@ -119,6 +121,14 @@ function exhaustionDeath(entity: Entity, next: ConditionState): CoreEvent[] {
       value: { ids, exhaustion: 6 },
     },
   ];
+  if (wasHidden) {
+    events.push({
+      type: 'entity.systemDataSet',
+      entityId: entity.id,
+      key: 'hiddenStealthDc',
+      value: null,
+    });
+  }
   if (entity.hp.current > 0) {
     events.push({ type: 'entity.damaged', entityId: entity.id, amount: entity.hp.current });
   }
