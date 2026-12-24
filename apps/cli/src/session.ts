@@ -1,11 +1,4 @@
-import { writeFileSync } from 'node:fs';
-
-import {
-  createEngine,
-  createInitialState,
-  type RuleSystem,
-  type SpawnRequest,
-} from '@iron-scribe/engine-core';
+import { createEngine, createInitialState, type RuleSystem } from '@iron-scribe/engine-core';
 import type { LlmClient } from '@iron-scribe/llm';
 import { createOrchestrator, type Orchestrator, type TurnResult } from '@iron-scribe/orchestrator';
 import {
@@ -19,15 +12,7 @@ import {
 
 import type { Archetype } from './archetypes.js';
 import { formatCharacterSheet, formatSceneStatus } from './setup.js';
-
-interface ActionRequestInput {
-  readonly actionAlias: string;
-  readonly targetAlias: string | null;
-  readonly targetAliases?: readonly string[];
-}
-
-const ATTITUDES = ['hostile', 'neutral', 'friendly'] as const;
-type Attitude = (typeof ATTITUDES)[number];
+import { HELP, parseAct, parseSpawn, printLog, saveSession } from './storage.js';
 
 export interface LineWriter {
   write(text: string): void;
@@ -82,53 +67,6 @@ export function createCliSession(options: {
   };
 }
 
-function isAttitude(value: string): value is Attitude {
-  return (ATTITUDES as readonly string[]).includes(value);
-}
-
-function parseSpawn(rest: string): SpawnRequest {
-  const tokens = rest
-    .trim()
-    .split(/\s+/)
-    .filter((token) => token !== '');
-  if (tokens.length === 0) {
-    throw new Error('Usage: /spawn <query> [count] [hostile|neutral|friendly]');
-  }
-  let attitude: Attitude | undefined;
-  const attitudeToken = tokens[tokens.length - 1];
-  if (attitudeToken && isAttitude(attitudeToken)) {
-    attitude = attitudeToken;
-    tokens.pop();
-  }
-  const countToken = tokens[tokens.length - 1];
-  let count = 1;
-  if (countToken && /^\d+$/.test(countToken)) {
-    count = Number(tokens.pop());
-  }
-  const query = tokens.join(' ');
-  if (!query) throw new Error('Usage: /spawn <query> [count] [hostile|neutral|friendly]');
-  return attitude === undefined ? { query, count } : { query, count, attitude };
-}
-
-const ACT_USAGE = 'Usage: /act A# [T#] [T#] [T#]';
-
-function parseAct(rest: string): ActionRequestInput {
-  const tokens = rest
-    .trim()
-    .split(/\s+/)
-    .filter((token) => token !== '');
-  const actionAlias = tokens[0];
-  const targets = tokens.slice(1);
-  if (!actionAlias || !/^A\d+$/.test(actionAlias) || targets.length > 3) throw new Error(ACT_USAGE);
-  if (!targets.every((alias) => /^T\d+$/.test(alias))) throw new Error(ACT_USAGE);
-  const targetAlias = targets[0] ?? null;
-  return {
-    actionAlias,
-    targetAlias,
-    ...(targets.length > 1 ? { targetAliases: targets } : {}),
-  };
-}
-
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -163,47 +101,6 @@ async function printTurn(
     writer.write(`[Narration interrupted: ${result.narrationError}]\n`);
   }
   if (result.status === 'none') writer.write('Nothing happens.\n');
-}
-
-const HELP = `Commands:
-  /status, /scene     who is here, and the legal A# / T# menu
-  /sheet              your Level 1 character sheet
-  /act A# [T#] [T#] [T#]  take a menu action (area spells take up to 3 targets)
-  /spawn <query> [count] [hostile|neutral|friendly]
-  /init               roll initiative
-  /undo, /redo        one whole turn
-  /log                prompts, facts, narration, RNG
-  /save <path>        session JSON (no API key)
-  /help, /quit
-`;
-
-function saveSession(session: CliSession, path: string): void {
-  const { engine, logs } = session.orchestrator;
-  const body = {
-    seed: session.seed,
-    actorId: session.actorId,
-    characterName: session.characterName,
-    backstory: session.backstory,
-    state: engine.state,
-    commits: engine.commits,
-    logs,
-  };
-  writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`);
-}
-
-function printLog(session: CliSession, writer: LineWriter): void {
-  const { logs } = session.orchestrator;
-  if (logs.length === 0) {
-    writer.write('No turns yet.\n');
-    return;
-  }
-  for (const entry of logs) {
-    writer.write(`#${String(entry.turnIndex)} ${entry.status} ${entry.input}\n`);
-    for (const fact of entry.facts) writer.write(`  ${fact.text}\n`);
-    if (entry.narration) writer.write(`  ${entry.narration}\n`);
-    if (entry.narrationError) writer.write(`  [Narration interrupted: ${entry.narrationError}]\n`);
-    writer.write(`  rng ${String(entry.rngBefore.seed)} -> ${String(entry.rngAfter.seed)}\n`);
-  }
 }
 
 /** Slash commands that change state go through the orchestrator. Returns true to quit. */
