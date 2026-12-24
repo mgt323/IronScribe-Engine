@@ -1,5 +1,6 @@
 import {
   EngineError,
+  type ActionCost,
   type ActionMenu,
   type Entity,
   type GameState,
@@ -43,7 +44,23 @@ function targetsOf(
     }));
 }
 
-type Entry = Pick<MenuAction, 'actionId' | 'label' | 'needsTarget' | 'maxTargets' | 'validTargets'>;
+type Entry = Pick<
+  MenuAction,
+  'actionId' | 'label' | 'needsTarget' | 'maxTargets' | 'validTargets' | 'cost'
+>;
+
+function spellCost(castingTime: string): ActionCost {
+  return castingTime === 'Bonus Action' ? 'bonus' : 'action';
+}
+
+/** Drop a targeted entry whose `validTargets` is an explicit empty restriction. */
+function usableEntry(entry: Entry): boolean {
+  return !(
+    entry.needsTarget &&
+    entry.validTargets !== undefined &&
+    entry.validTargets.length === 0
+  );
+}
 
 function numbered(entries: readonly Entry[]): MenuAction[] {
   return entries.map(({ maxTargets, validTargets, ...entry }, index) => ({
@@ -62,6 +79,7 @@ function weaponEntries(actor: Entity, catalog: Catalog, validTargets?: readonly 
       actionId: `weapon:${id}`,
       label: weapon.name,
       needsTarget: true,
+      cost: 'action',
       ...(validTargets !== undefined ? { validTargets } : {}),
     };
   });
@@ -76,6 +94,7 @@ function spellEntries(
 ): Entry[] {
   return castableSpells(actor, catalog).flatMap((spell): Entry[] => {
     const id = `${SPELL_PREFIX}${spell.id}`;
+    const cost = spellCost(spell.castingTime);
     if (spell.heal === null) {
       return [
         {
@@ -83,16 +102,24 @@ function spellEntries(
           label: spell.name,
           needsTarget: true,
           maxTargets: spellMaxTargets(spell),
+          cost,
           ...(standingTargets !== undefined ? { validTargets: standingTargets } : {}),
         },
       ];
     }
-    const self: Entry = {
-      actionId: `${id}:self`,
-      label: `${spell.name} (self)`,
-      needsTarget: false,
-    };
-    return hasOthers ? [self, { actionId: id, label: spell.name, needsTarget: true }] : [self];
+    const entries: Entry[] = [];
+    if (actor.hp.current < actor.hp.max) {
+      entries.push({
+        actionId: `${id}:self`,
+        label: `${spell.name} (self)`,
+        needsTarget: false,
+        cost,
+      });
+    }
+    if (hasOthers) {
+      entries.push({ actionId: id, label: spell.name, needsTarget: true, cost });
+    }
+    return entries;
   });
 }
 
@@ -145,7 +172,7 @@ export function buildMenu(state: GameState, actorId: string, catalog: Catalog): 
     const entries = [
       ...weaponEntries(actor, catalog, standingTargets),
       ...spellEntries(actor, catalog, targets.length > 0, standingTargets),
-    ];
+    ].filter(usableEntry);
     return { actions: numbered(entries), targets };
   }
   if (actor.system['monster'] !== undefined) {
