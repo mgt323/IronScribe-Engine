@@ -36,6 +36,9 @@ function dispatch(
   catalog: Catalog,
 ): Resolution {
   const actor = entityOf(state, request.actorId);
+  if (request.action.actionId === 'combat:end-turn') {
+    return { events: [], facts: [{ key: 'turn', text: `${actor.name} ends their turn` }] };
+  }
   if (request.action.actionId.startsWith(SPELL_PREFIX)) {
     return resolveSpell(state, request, rng, catalog);
   }
@@ -85,6 +88,7 @@ function accountTurn(
     ...encounter,
     ...(cost === 'action' ? { turnActionUsed: true } : {}),
     ...(cost === 'bonus' ? { turnBonusUsed: true } : {}),
+    ...(cost === 'endTurn' ? { turnEnded: true } : {}),
     ...(spentSpellSlot(request, resolution) ? { turnSpellSlotUsed: true } : {}),
   };
   return {

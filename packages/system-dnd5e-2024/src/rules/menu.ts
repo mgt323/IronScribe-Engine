@@ -209,6 +209,9 @@ export function buildMenu(state: GameState, actorId: string, catalog: Catalog): 
   if (!canAct) {
     return { actions: [], targets };
   }
+  if (active && encounter?.turnEnded) {
+    return { actions: [], targets };
+  }
   if (actor.system['character'] !== undefined) {
     const standing = targets
       .filter((t) => (state.entities[t.entityId]?.hp.current ?? 0) > 0)
@@ -222,6 +225,12 @@ export function buildMenu(state: GameState, actorId: string, catalog: Catalog): 
       entries = entries.filter(
         (entry) => remainingThisTurn(entry, encounter) && legalOnMenu(entry, targets),
       );
+      entries.push({
+        actionId: 'combat:end-turn',
+        label: 'End Turn',
+        needsTarget: false,
+        cost: 'endTurn',
+      });
       return {
         actions: numbered(entries),
         targets,

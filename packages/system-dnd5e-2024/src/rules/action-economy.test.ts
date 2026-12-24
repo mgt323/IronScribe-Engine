@@ -3,6 +3,7 @@ import {
   applyEvents,
   createEngine,
   createInitialState,
+  EngineError,
   replay,
   type Entity,
   type GameState,
@@ -314,8 +315,9 @@ describe('action economy remaining budget (8B.04)', () => {
     expect(menu.actions.map((action) => action.actionId)).toEqual([
       'weapon:dagger',
       'spell:fire-bolt',
+      'combat:end-turn',
     ]);
-    expect(menu.turnBudget).toEqual({ action: true, bonus: false, canEndTurn: false });
+    expect(menu.turnBudget).toEqual({ action: true, bonus: false, canEndTurn: true });
   });
 
   it('Fire Bolt first leaves Healing Word', () => {
@@ -328,8 +330,9 @@ describe('action economy remaining budget (8B.04)', () => {
     expect(menu.actions.map((action) => action.actionId)).toEqual([
       'spell:healing-word:self',
       'spell:healing-word',
+      'combat:end-turn',
     ]);
-    expect(menu.turnBudget).toEqual({ action: false, bonus: true, canEndTurn: false });
+    expect(menu.turnBudget).toEqual({ action: false, bonus: true, canEndTurn: true });
   });
 
   it('Magic Missile first blocks Healing Word even with a slot left', () => {
@@ -339,21 +342,24 @@ describe('action economy remaining budget (8B.04)', () => {
     });
     perform(engine, 'spell:magic-missile', 'ogre_1');
     const menu = engine.menu('hero');
-    expect(menu.actions.map((action) => action.actionId)).toEqual([]);
-    expect(menu.turnBudget).toEqual({ action: false, bonus: false, canEndTurn: false });
+    expect(menu.actions.map((action) => action.actionId)).toEqual(['combat:end-turn']);
+    expect(menu.turnBudget).toEqual({ action: false, bonus: false, canEndTurn: true });
   });
 
   it('a Rogue never has a usable Bonus Action', () => {
     const menu = menuOf(fight([rogue(), gob('goblin_1')]));
-    expect(menu.actions.map((action) => action.actionId)).toEqual(['weapon:dagger']);
-    expect(menu.turnBudget).toEqual({ action: true, bonus: false, canEndTurn: false });
+    expect(menu.actions.map((action) => action.actionId)).toEqual([
+      'weapon:dagger',
+      'combat:end-turn',
+    ]);
+    expect(menu.turnBudget).toEqual({ action: true, bonus: false, canEndTurn: true });
   });
 
   it('does not count a targeted attack with no legal target as a remaining choice', () => {
     const menu = menuOf(fight([rogue(), downedAlly('goblin_1')]));
     expect(menu.targets).toEqual([]);
-    expect(menu.actions).toEqual([]);
-    expect(menu.turnBudget).toEqual({ action: false, bonus: false, canEndTurn: false });
+    expect(menu.actions.map((action) => action.actionId)).toEqual(['combat:end-turn']);
+    expect(menu.turnBudget).toEqual({ action: false, bonus: false, canEndTurn: true });
   });
 
   it('omits the budget on NPC, off-turn, out-of-combat, and incapacitated menus', () => {
@@ -386,6 +392,89 @@ describe('action economy remaining budget (8B.04)', () => {
     perform(engine, 'spell:magic-missile', 'ogre_1');
     const menu = engine.menu('hero');
     expect(menu.targets.map((target) => target.entityId)).toEqual(['ogre_1']);
-    expect(menu.actions).toEqual([]);
+    expect(menu.actions.map((action) => action.actionId)).toEqual(['combat:end-turn']);
+  });
+});
+
+describe('End Turn (8B.05)', () => {
+  it('offers End Turn last on a fresh and a partially spent turn', () => {
+    const fresh = menuOf(fight([healer(4), ogre('ogre_1')]));
+    expect(fresh.actions.at(-1)).toMatchObject({
+      actionId: 'combat:end-turn',
+      label: 'End Turn',
+      needsTarget: false,
+      cost: 'endTurn',
+    });
+    expect(fresh.turnBudget?.canEndTurn).toBe(true);
+    expect(fresh.actions.map((action) => action.alias)).toEqual(
+      fresh.actions.map((_, index) => `A${String(index + 1)}`),
+    );
+
+    const engine = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    perform(engine, 'spell:healing-word:self');
+    const partial = engine.menu('hero');
+    expect(partial.actions.at(-1)?.actionId).toBe('combat:end-turn');
+    expect(partial.actions.at(-1)?.alias).toBe(`A${String(partial.actions.length)}`);
+    expect(partial.turnBudget?.canEndTurn).toBe(true);
+  });
+
+  it('accepts a null target, rejects a supplied target, and draws no RNG', () => {
+    const engine = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    const end = engine.menu('hero').actions.find((action) => action.actionId === 'combat:end-turn');
+    if (!end) throw new Error('missing End Turn');
+    const before = engine.state;
+    expect(() =>
+      engine.perform({ actorId: 'hero', actionAlias: end.alias, targetAlias: 'T1' }),
+    ).toThrow(EngineError);
+    expect(engine.state).toEqual(before);
+
+    const commit = engine.perform({
+      actorId: 'hero',
+      actionAlias: end.alias,
+      targetAlias: null,
+    });
+    expect(commit.facts).toEqual([{ key: 'turn', text: 'Healer ends their turn' }]);
+    expect(commit.events.some((event) => event.type === 'rng.advanced')).toBe(false);
+    expect(engine.state.rng).toBe(before.rng);
+    expect(readEncounter(engine.state)).toMatchObject({ turnEnded: true, turnIndex: 0 });
+    expect(engine.menu('hero')).toEqual({
+      actions: [],
+      targets: engine.menu('hero').targets,
+    });
+    expect(engine.menu('hero').turnBudget).toBeUndefined();
+  });
+
+  it('preserves spent flags when ending the turn', () => {
+    const engine = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    perform(engine, 'spell:healing-word:self');
+    perform(engine, 'combat:end-turn');
+    expect(readEncounter(engine.state)).toMatchObject({
+      turnBonusUsed: true,
+      turnSpellSlotUsed: true,
+      turnEnded: true,
+    });
+  });
+
+  it('never offers End Turn to an NPC or an incapacitated character', () => {
+    expect(
+      menuOf(fight([healer(4), gob('goblin_1')]), 'goblin_1').actions.some(
+        (action) => action.actionId === 'combat:end-turn',
+      ),
+    ).toBe(false);
+    const stunned = healer(4);
+    const down = {
+      ...stunned,
+      system: { ...stunned.system, conditions: { ids: ['incapacitated'], exhaustion: 0 } },
+    };
+    expect(menuOf(fight([down, gob('goblin_1')])).actions).toEqual([]);
   });
 });
