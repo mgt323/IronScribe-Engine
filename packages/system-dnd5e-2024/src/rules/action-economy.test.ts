@@ -20,7 +20,9 @@ import { clericSheet, sampleCharacter } from './testing/sample.js';
 const catalog = loadCatalog();
 const system = createDnd5eSystem({ catalog });
 const goblin = catalog.monsters.get('goblin-warrior');
+const ogreTemplate = catalog.monsters.get('ogre');
 if (!goblin) throw new Error('missing goblin');
+if (!ogreTemplate) throw new Error('missing ogre');
 
 /** Test-only mixed sheet: Bonus Action heal, Action cantrip, Action slot spell. */
 function healerSheet() {
@@ -44,6 +46,11 @@ const gob = (id: string, patch: Partial<Entity> = {}): Entity => {
     system: { ...base.system, attitude: 'hostile' },
     ...patch,
   };
+};
+
+const ogre = (id: string): Entity => {
+  const base = monsterToEntity(ogreTemplate, id);
+  return { ...base, system: { ...base.system, attitude: 'hostile' } };
 };
 
 function downedAlly(id = 'ally'): Entity {
@@ -290,5 +297,95 @@ describe('action economy spending (8B.03)', () => {
     const engine = createEngine({ system, initialState: initial });
     perform(engine, 'spell:healing-word:self');
     expect(replay(initial, engine.commits, system)).toEqual(engine.state);
+  });
+});
+
+describe('action economy remaining budget (8B.04)', () => {
+  const rogue = (): Entity =>
+    characterToEntity(sampleCharacter({ rogueLevel: 1 }), 'hero', { name: 'Rogue' });
+
+  it('Healing Word leaves Action options and hides remaining slot spells', () => {
+    const engine = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    perform(engine, 'spell:healing-word:self');
+    const menu = engine.menu('hero');
+    expect(menu.actions.map((action) => action.actionId)).toEqual([
+      'weapon:dagger',
+      'spell:fire-bolt',
+    ]);
+    expect(menu.turnBudget).toEqual({ action: true, bonus: false, canEndTurn: false });
+  });
+
+  it('Fire Bolt first leaves Healing Word', () => {
+    const engine = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    perform(engine, 'spell:fire-bolt', 'ogre_1');
+    const menu = engine.menu('hero');
+    expect(menu.actions.map((action) => action.actionId)).toEqual([
+      'spell:healing-word:self',
+      'spell:healing-word',
+    ]);
+    expect(menu.turnBudget).toEqual({ action: false, bonus: true, canEndTurn: false });
+  });
+
+  it('Magic Missile first blocks Healing Word even with a slot left', () => {
+    const engine = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    perform(engine, 'spell:magic-missile', 'ogre_1');
+    const menu = engine.menu('hero');
+    expect(menu.actions.map((action) => action.actionId)).toEqual([]);
+    expect(menu.turnBudget).toEqual({ action: false, bonus: false, canEndTurn: false });
+  });
+
+  it('a Rogue never has a usable Bonus Action', () => {
+    const menu = menuOf(fight([rogue(), gob('goblin_1')]));
+    expect(menu.actions.map((action) => action.actionId)).toEqual(['weapon:dagger']);
+    expect(menu.turnBudget).toEqual({ action: true, bonus: false, canEndTurn: false });
+  });
+
+  it('does not count a targeted attack with no legal target as a remaining choice', () => {
+    const menu = menuOf(fight([rogue(), downedAlly('goblin_1')]));
+    expect(menu.targets).toEqual([]);
+    expect(menu.actions).toEqual([]);
+    expect(menu.turnBudget).toEqual({ action: false, bonus: false, canEndTurn: false });
+  });
+
+  it('omits the budget on NPC, off-turn, out-of-combat, and incapacitated menus', () => {
+    const combat = fight([healer(4), gob('goblin_1')]);
+    expect(menuOf(combat, 'goblin_1').turnBudget).toBeUndefined();
+    expect(
+      menuOf(fight([healer(4), gob('goblin_1')], { turnIndex: 1 })).turnBudget,
+    ).toBeUndefined();
+    expect(menuOf(scene([healer(4), gob('goblin_1')])).turnBudget).toBeUndefined();
+
+    const stunned = healer(4);
+    const down = {
+      ...stunned,
+      system: { ...stunned.system, conditions: { ids: ['incapacitated'], exhaustion: 0 } },
+    };
+    const menu = menuOf(fight([down, gob('goblin_1')]));
+    expect(menu.actions).toEqual([]);
+    expect(menu.turnBudget).toBeUndefined();
+  });
+
+  it('an unavailable heal does not keep a downed ally on the target list', () => {
+    const engine = createEngine({
+      system,
+      initialState: fight([healer(10), downedAlly(), ogre('ogre_1')]),
+    });
+    expect(engine.menu('hero').targets.map((target) => target.entityId)).toEqual([
+      'ally',
+      'ogre_1',
+    ]);
+    perform(engine, 'spell:magic-missile', 'ogre_1');
+    const menu = engine.menu('hero');
+    expect(menu.targets.map((target) => target.entityId)).toEqual(['ogre_1']);
+    expect(menu.actions).toEqual([]);
   });
 });
