@@ -13,8 +13,14 @@ a name and a backstory. It does not draft scores, hit points, or gear.
 - `createCliSession({ seed, character, characterName, backstory?, archetype?, llm, catalog })`
   spawns the hero before the orchestrator exists, so `/undo` cannot remove them
 - `handleCliLine(session, line, writer)` — `/status`, `/sheet`, `/act`, `/spawn`,
-  `/init`, `/undo`, `/redo`, `/log`, `/save`, `/help`, `/quit`. Read-only
-  commands do not touch undo or redo
+  `/init`, `/end`, `/undo`, `/redo`, `/log`, `/save`, `/help`, `/quit`.
+  Read-only commands do not touch undo or redo. `/act A# [T#] [T#] [T#]`
+  names a current menu alias. `/end` finds `cost === 'endTurn'` on the
+  current menu and dispatches that alias through `runAction`, the same path
+  as `/act`. If End Turn is absent, print `Not your turn to end` and change
+  nothing. `/undo` and `/redo` restore one player step, including its NPC
+  response. `storage.ts` holds save, log, help, and the `/act` and `/spawn`
+  parsers; `session.ts` keeps dispatch and `printTurn`
 - `/save` writes seed, actor id, name, backstory, state, commits, and logs.
   It never writes an API key
 - `bin/play.mjs` (`pnpm play`) reads `--api-key` or `GEMINI_API_KEY` /
@@ -92,7 +98,7 @@ Wounds, which are tested with a test-only Cleric fixture in the system package).
 SRD Level 1 sheet: 8 HP, AC 12, CHA 16, dagger and light crossbow, two level 1 slots; Innate Sorcery is
 deferred. `createCliSession` validates every spell id against the catalog. `/sheet` shows spell attack,
 save DC, cantrips, prepared spells, and slots left. `/act A# [T#] [T#] [T#]` names up to three
-targets (area spells, Magic Missile); `/undo` restores spent slots with the rest of the turn.
+targets (area spells, Magic Missile); `/undo` restores spent slots with that player step.
 
 ## Combat
 

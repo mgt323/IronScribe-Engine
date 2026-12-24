@@ -31,10 +31,18 @@ or concrete system packages.
   optional `resolveSpawn(state, SpawnRequest)`, optional `encounterStart`,
   `nextCombatStep(state, playerId)` (a `CombatStep`: `action` or `procedure`, or
   null when it is the player's turn, suspended, or over) and `turnEnd(state,
-actorId)` (the procedure that ends a turn taken by acting). Optional
+actorId)` (a returned procedure ends that turn; `null` means the player can
+  continue, or no encounter is active). Optional
   `playerTurnProcedure(state, actorId)` (the actor's whole turn when no menu applies,
   e.g. a death save), `isActorDefeated(state, actorId)` (terminal: the hero is dead) and
   optional `isHostile(state, entityId)` (true when that creature is hostile to the player side)
+- Optional action economy (8B): `ActionCost` is `'action' | 'bonus' | 'free' |
+'endTurn'`. `MenuAction.cost` is optional; systems that do not price actions
+  omit it. `TurnBudget` has required booleans `action`, `bonus`, `canEndTurn`.
+  `true` means usable now: the resource is unspent and at least one legal menu
+  entry would use it. `ActionMenu.turnBudget` is present only when the actor is
+  mid-turn and the ruleset tracks a budget. Menus without either optional field
+  still compile
 - Several targets (7B.2): `ActionRequest.targetAliases` (optional list; `targetAlias`, if also
   set, must be its first entry), `MenuAction.maxTargets` (default 1). `validateRequest` preserves
   repeated aliases (e.g. `T1, T1, T2` for per-dart Magic Missile slots), checks every alias,

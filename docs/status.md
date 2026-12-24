@@ -1,21 +1,21 @@
 # Status
 
-| Stage | Name                                           | Status      |
-| ----- | ---------------------------------------------- | ----------- |
-| 0     | Monorepo, lint, Vitest, AGENTS.md, CI          | Done        |
-| 1     | dice                                           | Done        |
-| 2     | engine-core                                    | Done        |
-| 3     | SRD import                                     | Done        |
-| 3b    | Full SRD import (all 25 files)                 | Done        |
-| 4     | D&D rules                                      | Done        |
-| 5     | LLM providers + eval                           | Done        |
-| 6     | CLI play                                       | Done        |
-| 7     | Encounters (7A, 7B, 7C + hardening pass done)  | Done        |
-| 8     | Core rules & action economy (8A done; 8B next) | In progress |
-| 9     | Web UI                                         | Not started |
-| 10    | Campaign memory                                | Not started |
-| 11    | Desktop shell                                  | Not started |
-| 12    | Daggerheart                                    | Not started |
+| Stage | Name                                              | Status      |
+| ----- | ------------------------------------------------- | ----------- |
+| 0     | Monorepo, lint, Vitest, AGENTS.md, CI             | Done        |
+| 1     | dice                                              | Done        |
+| 2     | engine-core                                       | Done        |
+| 3     | SRD import                                        | Done        |
+| 3b    | Full SRD import (all 25 files)                    | Done        |
+| 4     | D&D rules                                         | Done        |
+| 5     | LLM providers + eval                              | Done        |
+| 6     | CLI play                                          | Done        |
+| 7     | Encounters (7A, 7B, 7C + hardening pass done)     | Done        |
+| 8     | Core rules & action economy (8A–8B done; 8C next) | In progress |
+| 9     | Web UI                                            | Not started |
+| 10    | Campaign memory                                   | Not started |
+| 11    | Desktop shell                                     | Not started |
+| 12    | Daggerheart                                       | Not started |
 
 ## Stage 0 notes
 
@@ -350,7 +350,7 @@ Scope record: `docs/stage-7-encounters.md`.
 
 ## Stage 8A notes (hardening, refactor, doc sync)
 
-Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-ui-boundary.md). **8A done. Stage 8 in progress. 8B next.** Stage 8 is not done.
+Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-ui-boundary.md). **8A done.** Stage 8 is not done.
 
 - Decision prompt lists each action's legal targets and scopes the last-target default to the chosen action. Static prompt examples stay ruleset-neutral
 - Turn history lives in `packages/orchestrator/src/history.ts`. `orchestrator.ts` is 195 lines
@@ -364,3 +364,19 @@ Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-
   - `eval:7b -- --provider oracle`: **PASS 100%** (26/26 counted, 0 skipped, 0 invariant violations)
   - `eval:7c -- --provider oracle`: **PASS 100%** (33/33 counted, 0 skipped, 0 invariant violations)
 - Still open after 8A: action economy (8B), timed effects (8C), rests (8D), UI boundary / `lastTargetId` undo sync (8E), deferred P1-7 mechanics, cover/obscurement
+
+## Stage 8B notes (multi-step action economy)
+
+Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-ui-boundary.md). **8A and 8B done. Stage 8 in progress. 8C next.** Stage 8 is not done.
+
+- Optional `ActionCost` and `TurnBudget` on the shared menu. `true` on a budget field means usable now. `turnEnd` returning `null` leaves the player in control
+- Character menus price weapons as Action and spells from `castingTime`. One spell slot per turn. The active character keeps the turn while a legal non-End-Turn move remains; End Turn, or no remaining legal move, advances combat. A default Rogue still finishes in one step
+- Orchestrator prompts tag costs, show the remaining budget, and choose End Turn only when the player explicitly ends or passes. Undo restores one player input, including any NPC response
+- CLI `/end` dispatches the current End Turn alias. Session storage, help, and command parsers live in `apps/cli/src/storage.ts`
+- Verification for this 8B run (oracle only; no live-model eval):
+  - `pnpm check`: **PASS** — 59 test files, 512 tests
+  - `pnpm --filter @iron-scribe/cli build`: **PASS**
+  - `eval:7a -- --provider oracle`: **PASS 100%** (25/25 counted, 0 skipped, 0 invariant violations)
+  - `eval:7b -- --provider oracle`: **PASS 100%** (26/26 counted, 0 skipped, 0 invariant violations)
+  - `eval:7c -- --provider oracle`: **PASS 100%** (33/33 counted, 0 skipped, 0 invariant violations)
+- Still open after 8B: timed effects (8C), rests (8D), UI boundary / `lastTargetId` undo sync (8E), deferred P1-7 mechanics, cover/obscurement
