@@ -242,4 +242,20 @@ describe('cli play', () => {
     await handleCliLine(session, '/nope', out);
     expect(out.text()).toContain('Unknown command');
   });
+
+  it('documents /end and per-step undo in /help', async () => {
+    const catalog = loadCatalog();
+    const session = createCliSession({
+      seed: 'help',
+      character: defaultAdventurerSheet(),
+      characterName: 'Nyx',
+      llm: createScriptedLlmClient([]),
+      catalog,
+    });
+    const out = writer();
+    await handleCliLine(session, '/help', out);
+    expect(out.text()).toContain('/end');
+    expect(out.text()).toMatch(/player step/i);
+    expect(out.text()).toMatch(/NPC response/i);
+  });
 });

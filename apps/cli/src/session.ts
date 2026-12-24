@@ -157,6 +157,22 @@ export async function handleCliLine(
         );
         return false;
       }
+      case '/end': {
+        const end = session.orchestrator.engine
+          .menu(session.actorId)
+          .actions.find((action) => action.cost === 'endTurn');
+        if (!end) {
+          writer.write('Not your turn to end\n');
+          return false;
+        }
+        await printTurn(session, writer, (onNarrationChunk) =>
+          session.orchestrator.runAction(
+            { actorId: session.actorId, actionAlias: end.alias, targetAlias: null },
+            { onNarrationChunk },
+          ),
+        );
+        return false;
+      }
       case '/undo':
         session.orchestrator.undoTurn();
         writer.write('Undone.\n');

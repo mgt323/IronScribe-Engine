@@ -357,3 +357,89 @@ describe('multi-step combat through the CLI (8B.08)', () => {
     expect(reinforced.engine.menu('hero').turnBudget?.bonus).toBe(true);
   });
 });
+
+describe('/end (8B.10)', () => {
+  it('matches /act End Turn on a fresh turn and after an Action, including undo and redo', async () => {
+    const viaEnd = healerFight();
+    const viaAct = healerFight();
+    narrate(viaEnd.steps);
+    narrate(viaAct.steps);
+    const endOut = writer();
+    const actOut = writer();
+    await handleCliLine(viaEnd.session, '/end', endOut);
+    await handleCliLine(
+      viaAct.session,
+      `/act ${aliasOf(viaAct.session, 'combat:end-turn')}`,
+      actOut,
+    );
+    expect(viaEnd.engine.state).toEqual(viaAct.engine.state);
+    expect(viaEnd.session.orchestrator.logs.at(-1)?.facts).toEqual(
+      viaAct.session.orchestrator.logs.at(-1)?.facts,
+    );
+    expect(viaEnd.session.orchestrator.logs.at(-1)?.narration).toBe(
+      viaAct.session.orchestrator.logs.at(-1)?.narration,
+    );
+    expect(endOut.text()).toBe(actOut.text());
+
+    const afterAction = healerFight();
+    narrate(afterAction.steps);
+    await handleCliLine(
+      afterAction.session,
+      `/act ${aliasOf(afterAction.session, 'weapon:dagger')} ${targetOf(afterAction.session, 'ogre_1')}`,
+      writer(),
+    );
+    const mid = snapshot(afterAction.session);
+    narrate(afterAction.steps);
+    await handleCliLine(afterAction.session, '/end', writer());
+    const ended = snapshot(afterAction.session);
+    expect(ended.state).not.toEqual(mid.state);
+    await handleCliLine(afterAction.session, '/undo', writer());
+    expect(afterAction.engine.state).toEqual(mid.state);
+    await handleCliLine(afterAction.session, '/redo', writer());
+    expect(afterAction.engine.state).toEqual(ended.state);
+  });
+
+  it('refuses /end outside combat or when the hero cannot act', async () => {
+    const steps: { text: string }[] = [];
+    const llm = counting(createScriptedLlmClient(steps));
+    const open = createCliSession({
+      seed: '8b-open',
+      character: healerSheet(),
+      characterName: 'Mira',
+      llm,
+      catalog,
+    });
+    const before = snapshot(open);
+    const calls = llm.calls();
+    const refused = writer();
+    await handleCliLine(open, '/end', refused);
+    expect(refused.text()).toBe('Not your turn to end\n');
+    expect(open.orchestrator.engine.state).toEqual(before.state);
+    expect(open.orchestrator.engine.state.rng).toEqual(before.rng);
+    expect(open.orchestrator.canUndoTurn).toBe(false);
+    expect(llm.calls()).toBe(calls);
+
+    const down = healerFight();
+    const hero = down.engine.state.entities['hero'];
+    if (!hero) throw new Error('missing hero');
+    down.engine.commit('stun', [
+      {
+        type: 'entity.systemDataSet',
+        entityId: 'hero',
+        key: 'conditions',
+        value: { ids: ['incapacitated'], exhaustion: 0 },
+      },
+    ]);
+    const stunned = snapshot(down.session);
+    const stunnedCalls = down.llm.calls();
+    const stunnedOut = writer();
+    await handleCliLine(down.session, '/end', stunnedOut);
+    expect(stunnedOut.text()).toBe('Not your turn to end\n');
+    expect(down.engine.state).toEqual(stunned.state);
+    expect(down.engine.state.rng).toEqual(stunned.rng);
+    expect(
+      down.session.orchestrator.logs.filter((entry) => entry.status === 'resolved'),
+    ).toHaveLength(stunned.logs);
+    expect(down.llm.calls()).toBe(stunnedCalls);
+  });
+});

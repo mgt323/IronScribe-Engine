@@ -66,7 +66,8 @@ export const HELP = `Commands:
   /act A# [T#] [T#] [T#]  take a menu action (area spells take up to 3 targets)
   /spawn <query> [count] [hostile|neutral|friendly]
   /init               roll initiative
-  /undo, /redo        one whole turn
+  /end                pass remaining actions
+  /undo, /redo        one player step, including its NPC response
   /log                prompts, facts, narration, RNG
   /save <path>        session JSON (no API key)
   /help, /quit
