@@ -207,3 +207,8 @@ beyond Dexterity. Class features are not actions yet (Innate Sorcery and similar
   that cannot act → `advanceTurn`. Otherwise rebuild the menu and return
   `null` while any action cost is not `endTurn`; if End Turn is the only
   legal move, advance automatically. `createDnd5eSystem` passes the catalog
+- Follow-up for 8C (`menu.ts`): `hasHeal` is currently derived from
+  `menuSpells` (filtered by `turnSpellSlotUsed`, not `turnBonusUsed`). Once
+  non-slot Bonus Actions such as Innate Sorcery exist, filter `spells` by
+  `remainingThisTurn` before computing `hasHeal` so a spent Bonus Action
+  cannot unlock downed-ally targets for a Bonus Action heal

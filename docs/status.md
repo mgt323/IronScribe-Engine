@@ -380,3 +380,4 @@ Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-
   - `eval:7b -- --provider oracle`: **PASS 100%** (26/26 counted, 0 skipped, 0 invariant violations)
   - `eval:7c -- --provider oracle`: **PASS 100%** (33/33 counted, 0 skipped, 0 invariant violations)
 - Still open after 8B: timed effects (8C), rests (8D), UI boundary / `lastTargetId` undo sync (8E), deferred P1-7 mechanics, cover/obscurement
+  - 8C note (`packages/system-dnd5e-2024/src/rules/menu.ts`): `hasHeal` is derived from `menuSpells` (which filters on `turnSpellSlotUsed`, not `turnBonusUsed`). Harmless in 8B because `healing-word` always sets both flags, but once non-slot Bonus Actions exist in 8C, filter `spells` by `remainingThisTurn` before computing `hasHeal` so a spent Bonus Action cannot unlock downed-ally targets for a Bonus Action heal
