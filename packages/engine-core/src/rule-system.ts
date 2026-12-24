@@ -9,6 +9,9 @@ export interface Procedure {
   readonly [key: string]: JsonValue;
 }
 
+/** Resource an action spends on the current turn. Absent on systems that do not price actions. */
+export type ActionCost = 'action' | 'bonus' | 'free' | 'endTurn';
+
 export interface MenuAction {
   /** Per-turn alias: "A1".. */
   readonly alias: string;
@@ -20,6 +23,8 @@ export interface MenuAction {
   readonly maxTargets?: number;
   /** When set, only these target aliases from `ActionMenu.targets` are legal for this action. */
   readonly validTargets?: readonly string[];
+  /** Optional resource this action spends. Absent on systems that do not price actions. */
+  readonly cost?: ActionCost;
 }
 
 export interface MenuTarget {
@@ -29,9 +34,23 @@ export interface MenuTarget {
   readonly label: string;
 }
 
+/**
+ * Effective remaining resources for the current actor's turn.
+ * `true` means the resource is **usable now**: it is unspent and at least one
+ * legal menu entry would use it. `false` means it is spent, or nothing legal
+ * remains that would use it. Encounter state keeps the raw spent flags.
+ */
+export interface TurnBudget {
+  readonly action: boolean;
+  readonly bonus: boolean;
+  readonly canEndTurn: boolean;
+}
+
 export interface ActionMenu {
   readonly actions: readonly MenuAction[];
   readonly targets: readonly MenuTarget[];
+  /** Present only when the actor is mid-turn and the ruleset tracks a budget. */
+  readonly turnBudget?: TurnBudget;
 }
 
 /** What callers send. */
@@ -160,9 +179,10 @@ export interface RuleSystem {
    */
   nextCombatStep?(state: GameState, playerActorId: EntityId): CombatStep | null;
   /**
-   * Called after an actor finished a turn by acting (the player's menu action, or an
-   * `action` combat step). Returns the procedure that ends that turn, or null when no
-   * encounter is active. `procedure` combat steps already end their own turn.
+   * Called after an actor finished a step by acting (the player's menu action, or an
+   * `action` combat step). A returned procedure ends that turn. `null` means the
+   * player can continue (legal moves remain) or no encounter is active.
+   * `procedure` combat steps already end their own turn.
    */
   turnEnd?(state: GameState, actorId: EntityId): Procedure | null;
   /**

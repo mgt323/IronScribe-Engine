@@ -5,6 +5,7 @@ export type { CoreEvent, SystemEvent } from './events.js';
 export { validateRequest } from './menu.js';
 export { replay } from './replay.js';
 export type {
+  ActionCost,
   ActionMenu,
   ActionRequest,
   CheckCatalog,
@@ -21,6 +22,7 @@ export type {
   SpawnCandidate,
   SpawnRequest,
   SpawnResolution,
+  TurnBudget,
 } from './rule-system.js';
 export {
   type Entity,
