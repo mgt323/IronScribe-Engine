@@ -17,9 +17,12 @@ import {
 } from './index.js';
 
 const catalog = loadCatalog();
-const ogreTemplate = catalog.monsters.get('ogre');
-const wolfTemplate = catalog.monsters.get('wolf');
-if (!ogreTemplate || !wolfTemplate) throw new Error('missing monster');
+
+function monsterTemplate(id: string) {
+  const template = catalog.monsters.get(id);
+  if (!template) throw new Error(`missing ${id}`);
+  return template;
+}
 
 function healerSheet() {
   return Character.parse({
@@ -119,7 +122,7 @@ function narrate(steps: { text: string }[]): void {
 }
 
 function tough(id: string, hp = 500) {
-  const base = monsterToEntity(ogreTemplate, id);
+  const base = monsterToEntity(monsterTemplate('ogre'), id);
   return {
     ...base,
     hp: { current: hp, max: hp },
@@ -147,9 +150,12 @@ function healerFight(options: { nearbyWolf?: boolean; ogreHp?: number } = {}) {
           {
             type: 'entity.spawned' as const,
             entity: {
-              ...monsterToEntity(wolfTemplate, 'wolf_1'),
+              ...monsterToEntity(monsterTemplate('wolf'), 'wolf_1'),
               proximity: 'nearby' as const,
-              system: { ...monsterToEntity(wolfTemplate, 'wolf_1').system, attitude: 'hostile' },
+              system: {
+                ...monsterToEntity(monsterTemplate('wolf'), 'wolf_1').system,
+                attitude: 'hostile',
+              },
             },
           },
         ]
