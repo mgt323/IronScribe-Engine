@@ -25,7 +25,9 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
   `addSpellcastingMod`; spell `save` is `{ ability, onSuccess: 'half' | 'none' }`
 - `Character` lives in `entity.system.character` (level, abilities, save and skill
   proficiencies, weapon proficiencies, carried weapon ids, armor id or null,
-  shield, `hpMax`). `characterToEntity` / `readCharacter`. No class or features
+  shield, `hpMax`, optional `rogueLevel`). `characterToEntity` / `readCharacter`.
+  The sheet stores no class label. Sneak Attack is the Rogue feature that is
+  wired; other class features stay deferred
 - `readCreature(entity, catalog)` is the shared view: mods, AC, saves, skills,
   initiative (Dexterity modifier only), defenses, condition immunities
 - Menu: `weapon:<id>` for each carried weapon, then character spells (below); `monster:<actionId>` for each
@@ -40,8 +42,10 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
   immunity / resistance / vulnerability (`dealDamage`, shared by every effect). Facts are engine
   text (`attack`, `damage`, `hp`, `use`, `save`, `spell`). Death rules: see Dying below
 - `runProcedure`: `check` `{ actorId, ability, skill|null, dc }`, `save`
-  `{ actorId, ability, dc }`, `initiative` `{ surprised }`. Payloads are
-  Zod-checked. Initiative writes `state.system.encounter`
+  `{ actorId, ability, dc }`, `initiative` `{ surprised }`, `search`
+  `{ kind: 'search', actorId }`. Payloads are Zod-checked. Initiative writes
+  `state.system.encounter`. Search is a Wisdom (Perception) check against a
+  hidden creature's stored Stealth total
 - `checkCatalog` lists abilities and skill ids. `resolveCheckDc(state, context)`
   returns `SRD_TYPICAL_DC` when `context.difficulty` is set: Very Easy 5, Easy 10,
   Medium 15, Hard 20, Very Hard 25, Nearly Impossible 30. Otherwise it returns
@@ -89,8 +93,8 @@ catalog, allowlist?)`. Spent slots are `entity.system.spellSlotsUsed` (`{ "1": 1
   prof + casting mod and cantrip dice by character level; save spells use DC 8 + prof + casting
   mod. Save effects (spells and monster save actions) roll the damage ONCE, then each living,
   deduplicated target saves: a failure takes it all, a success half (rounded down per damage part)
-  or none; defenses apply per target. Magic Missile: dart i goes to `targets[i mod n]`, a dart whose
-  target is down is lost, never redirected. Healing is `spell:<id>:self` (no target) or `spell:<id>`;
+  or none; defenses apply per target. Magic Missile: dart i goes to `targets[i mod n]` for every
+  supplied slot, a dart whose target is down is lost, never redirected. Healing is `spell:<id>:self` (no target) or `spell:<id>`;
   healing a creature at 0 HP wakes it (`healEvents`). `maxTargets` is 3 for save effects and Magic
   Missile, else 1. Spell id sets for presets live in the CLI, not here
 - Monster save actions (7B.2): offered only with `kind: 'save'`, a DC, damage dice and
@@ -101,7 +105,8 @@ catalog, allowlist?)`. Spent slots are `entity.system.spellSlotsUsed` (`{ "1": 1
   (`runRecharge`, rolled at the start of the NPC's turn). Monster Spellcasting is not on the menu yet
 - Hide (7C.3, SRD 5.2.1): a Stealth check is Hide at DC 15 before combat, or
   during combat when `entity.system.canHide` is true or `unawareOf` is a
-  non-empty list of ids (cover and heavy obscurement are Stage 8). Success
+  non-empty list of ids. Cover and heavy obscurement stay deferred; `canHide`
+  and `unawareOf` are the current stand-ins. Success
   grants Invisible and stores the total on `entity.system.hiddenStealthDc`.
   An opponent whose Passive Perception meets that total spots them immediately.
   Hide ends when the creature makes an attack roll, casts a verbal spell, or
@@ -149,11 +154,14 @@ beyond Dexterity. Class features are not actions yet (Innate Sorcery and similar
 - `expandMultiattackVariants(entity)` is pure: every complete variant (fixed steps plus each
   combination of `choose` options). A step must be an attack or a supported save action with uses
   left; one bad fixed step gives `[]`. `"Number of Heads"` reads `entity.system.hydra`. Step `i` aims
-  at `targets[i]` (else the first); a step on a downed target is skipped, never redirected
+  at `targets[step] ?? targets.at(-1) ?? first`; a step on a downed target is skipped, never redirected
 - Hydra (`hydra.ts`, SRD 5.2.1 Multiple Heads): `entity.system.hydra` is written by events only.
   25 damage in a turn kills a head; no heads left kills it; at the end of its turn it regrows two
-  heads per head lost and regains 20 HP, unless fire damage hurt it. Reactive Heads is out of scope
-  (reactions). Turn damage resets at the end of every combatant's turn (`advanceTurn`)
+  heads per head lost and regains 20 HP, unless fire damage hurt it. Outside combat each hit is
+  judged on its own and `damageThisTurn` stays 0. Head-loss and regrowth `hydra` facts use the
+  display name; `hp` and `defeated` facts use the entity id. Regrowth that heals emits one `hp`
+  fact with the post-heal total. Reactive Heads is out of scope (reactions). Turn damage resets
+  at the end of every combatant's turn (`advanceTurn`)
 - Recharge: procedure `{ kind: 'recharge', actorId }` rolls 1d6 for each expended recharge action at
   the start of an NPC's turn, once per turn (`encounter.recharged`, cleared by `advanceTurn`)
 - Iron Scribe NPC tactical policy (not SRD, `npc-policy.ts`): targets are the hero and friendly NPCs

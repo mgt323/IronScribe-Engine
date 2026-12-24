@@ -56,7 +56,7 @@ export function dealDamage(
   } else if (total > 0 && hpAfter === 0) {
     facts.push({ key: 'defeated', text: defender.id });
   } else if (total > 0) {
-    const hydra = hydraDamage(defender, applied, total, hpAfter);
+    const hydra = hydraDamage(defender, applied, total, hpAfter, state.system['encounter'] != null);
     events.push(...hydra.events);
     facts.push(...hydra.facts);
   }

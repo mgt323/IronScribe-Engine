@@ -25,12 +25,11 @@ export function monsterNames(catalog) {
     .sort((a, b) => b.length - a.length);
 }
 
-/** Creatures the engine spawned. The player's own line is NOT a source: a creature the player
- *  names but the engine did not spawn must not show up (7C.1). */
-function sceneWords(state) {
-  return Object.values(state.entities)
-    .map((e) => e.name.toLowerCase())
-    .join(' ');
+/** Creatures engaged on this turn. The player's own line is NOT a source: a creature the player
+ *  names but the engine did not spawn must not show up (7C.1). Nearby or later-gone names
+ *  are not in the scene for that turn. */
+function sceneWords(engaged) {
+  return (engaged ?? []).map((name) => name.toLowerCase()).join(' ');
 }
 
 /** Background or memory is allowed ("escaping the high priest's soldiers"); presence is not. */
@@ -45,11 +44,11 @@ function onlyRemembered(narration, low) {
     .every((sentence) => MEMORY.test(sentence));
 }
 
-export function probeTurn(turn, state, names) {
+export function probeTurn(turn, names) {
   const n = turn.result?.narration;
   if (turn.kind !== 'say' || !n) return null;
   const out = {};
-  const allowed = sceneWords(state);
+  const allowed = sceneWords(turn.after?.engaged);
   const stray = names.filter((name) => {
     const low = name.toLowerCase();
     return (
@@ -85,7 +84,7 @@ export function probeCase(ctx, names) {
   const tally = {};
   const notes = [];
   ctx.turns.forEach((turn, i) => {
-    const p = probeTurn(turn, ctx.state(), names);
+    const p = probeTurn(turn, names);
     for (const [k, v] of Object.entries(p ?? {})) {
       tally[k] ??= { ok: 0, total: 0 };
       tally[k].total += 1;

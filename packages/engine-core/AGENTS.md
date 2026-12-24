@@ -33,14 +33,19 @@ or concrete system packages.
   null when it is the player's turn, suspended, or over) and `turnEnd(state,
 actorId)` (the procedure that ends a turn taken by acting). Optional
   `playerTurnProcedure(state, actorId)` (the actor's whole turn when no menu applies,
-  e.g. a death save) and `isActorDefeated(state, actorId)` (terminal: the hero is dead)
+  e.g. a death save), `isActorDefeated(state, actorId)` (terminal: the hero is dead) and
+  optional `isHostile(state, entityId)` (true when that creature is hostile to the player side)
 - Several targets (7B.2): `ActionRequest.targetAliases` (optional list; `targetAlias`, if also
   set, must be its first entry), `MenuAction.maxTargets` (default 1). `validateRequest` preserves
   repeated aliases (e.g. `T1, T1, T2` for per-dart Magic Missile slots), checks every alias,
   rejects more than `maxTargets` (`unexpected_target`), and returns `ResolvedRequest` with `target`
   (first) and `targets` (all, in order, `[]` when none)
-- `Fact` is `{ key, text }` plus optional `source` and `targetIds`, set only by the orchestrator on facts an NPC
-  step produced (who acted, who it was aimed at). Rule systems never set them.
+- `MenuAction.validTargets`: omitted (`undefined`) means every menu target is legal for that
+  action. An empty list means the action needs a target but none is legal. When the list is
+  set, `validateRequest` checks every named slot against it
+- `Fact` is `{ key, text }` plus optional `source`, `targetIds` and `hostile`, set only by the
+  orchestrator on facts an NPC step produced (who acted, who it was aimed at, and whether that
+  actor is hostile). Rule systems never set them.
 - `CheckDcContext` is typed (`actorId`, `ability`, `skill`, optional
   `procedureId`, optional `difficulty` band). No free-form model text
 - `SpawnRequest.attitude` is an optional string. The concrete ruleset validates

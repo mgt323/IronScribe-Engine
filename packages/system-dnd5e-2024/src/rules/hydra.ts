@@ -49,23 +49,25 @@ export function hydraDamage(
   applied: readonly { readonly type: DamageType; readonly amount: number }[],
   total: number,
   hpAfter: number,
+  inCombat = true,
 ): { events: CoreEvent[]; facts: Fact[] } {
   const prev = readHydraState(hydra);
   if (!prev) return { events: [], facts: [] };
-  const damageThisTurn = prev.damageThisTurn + total;
+  const previous = inCombat ? prev.damageThisTurn : 0;
+  const damageThisTurn = previous + total;
   const fire = applied.some((part) => part.type === 'fire' && part.amount > 0);
-  const losesHead = prev.damageThisTurn < HEAD_LOSS_DAMAGE && damageThisTurn >= HEAD_LOSS_DAMAGE;
+  const losesHead = previous < HEAD_LOSS_DAMAGE && damageThisTurn >= HEAD_LOSS_DAMAGE;
   const heads = losesHead ? prev.heads - 1 : prev.heads;
   const next: HydraState = {
     heads,
-    damageThisTurn,
+    damageThisTurn: inCombat ? damageThisTurn : 0,
     headsLostSinceLastTurn: prev.headsLostSinceLastTurn + (losesHead ? 1 : 0),
     fireDamageSinceLastTurn: prev.fireDamageSinceLastTurn || fire,
   };
   const events: CoreEvent[] = [setHydra(hydra.id, next)];
   const facts: Fact[] = [];
   if (losesHead) {
-    facts.push({ key: 'hydra', text: `${hydra.id} loses a head (${String(heads)} remaining)` });
+    facts.push({ key: 'hydra', text: `${hydra.name} loses a head (${String(heads)} remaining)` });
   }
   if (heads === 0) {
     events.push({ type: 'entity.damaged', entityId: hydra.id, amount: hpAfter });
@@ -97,7 +99,13 @@ export function hydraTurnEnd(
         const regrown = 2 * prev.headsLostSinceLastTurn;
         const healed = Math.min(HEAL_ON_REGROWTH, hydra.hp.max - hydra.hp.current);
         next = { ...next, heads: prev.heads + regrown };
-        if (healed > 0) events.push({ type: 'entity.healed', entityId: id, amount: healed });
+        if (healed > 0) {
+          events.push({ type: 'entity.healed', entityId: id, amount: healed });
+          facts.push({
+            key: 'hp',
+            text: `${id} ${String(hydra.hp.current + healed)}/${String(hydra.hp.max)}`,
+          });
+        }
         facts.push({
           key: 'hydra',
           text: `${hydra.name} grows ${String(regrown)} heads and regains ${String(healed)} HP`,

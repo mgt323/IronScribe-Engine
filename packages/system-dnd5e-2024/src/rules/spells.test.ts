@@ -202,6 +202,14 @@ describe('Magic Missile darts', () => {
     expect(dartAllocation([], 3)).toEqual([]);
   });
 
+  it('dartAllocation cycles through every supplied slot when there are more darts than targets', () => {
+    expect(dartAllocation(['a', 'b', 'c'], 5)).toEqual(['a', 'b', 'c', 'a', 'b']);
+    expect(dartAllocation(['a', 'a', 'b'], 5)).toEqual(['a', 'a', 'b', 'a', 'a']);
+    expect(dartAllocation(['a', 'b', 'c'], 0)).toEqual([]);
+    expect(dartAllocation([], 0)).toEqual([]);
+    expect(dartAllocation([], 5)).toEqual([]);
+  });
+
   it('two targets take darts one and three, and two', () => {
     const state = scene(sorcerer(), ...ogres());
     const after = (id: string) => dart(id, state, [1, 2, 3], ['ogre_1', 'ogre_2']);
