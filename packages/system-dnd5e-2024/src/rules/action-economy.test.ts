@@ -478,3 +478,57 @@ describe('End Turn (8B.05)', () => {
     expect(menuOf(fight([down, gob('goblin_1')])).actions).toEqual([]);
   });
 });
+
+describe('turn continuation (8B.06)', () => {
+  const rogue = (): Entity =>
+    characterToEntity(sampleCharacter({ rogueLevel: 1 }), 'hero', { name: 'Rogue' });
+
+  it('keeps the turn open after Healing Word or Fire Bolt, then ends after the other', () => {
+    const bonusFirst = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    perform(bonusFirst, 'spell:healing-word:self');
+    expect(system.turnEnd?.(bonusFirst.state, 'hero')).toBeNull();
+    perform(bonusFirst, 'spell:fire-bolt', 'ogre_1');
+    expect(system.turnEnd?.(bonusFirst.state, 'hero')).toEqual({ kind: 'advanceTurn' });
+
+    const actionFirst = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    perform(actionFirst, 'spell:fire-bolt', 'ogre_1');
+    expect(system.turnEnd?.(actionFirst.state, 'hero')).toBeNull();
+    perform(actionFirst, 'spell:healing-word:self');
+    expect(system.turnEnd?.(actionFirst.state, 'hero')).toEqual({ kind: 'advanceTurn' });
+  });
+
+  it('auto-ends after one slot spell, a spent Rogue Action, or an explicit end with moves left', () => {
+    const slotted = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    perform(slotted, 'spell:magic-missile', 'ogre_1');
+    expect(system.turnEnd?.(slotted.state, 'hero')).toEqual({ kind: 'advanceTurn' });
+
+    const spent = createEngine({
+      system,
+      initialState: fight([rogue(), ogre('ogre_1')]),
+    });
+    perform(spent, 'weapon:dagger', 'ogre_1');
+    expect(system.turnEnd?.(spent.state, 'hero')).toEqual({ kind: 'advanceTurn' });
+
+    const ended = createEngine({
+      system,
+      initialState: fight([healer(4), ogre('ogre_1')]),
+    });
+    perform(ended, 'combat:end-turn');
+    expect(system.turnEnd?.(ended.state, 'hero')).toEqual({ kind: 'advanceTurn' });
+  });
+
+  it('still ends an NPC turn in one step', () => {
+    const state = fight([healer(10), gob('goblin_1')], { turnIndex: 1 });
+    expect(system.turnEnd?.(state, 'goblin_1')).toEqual({ kind: 'advanceTurn' });
+    expect(system.nextCombatStep?.(fight([healer(10), gob('goblin_1')]), 'hero')).toBeNull();
+  });
+});

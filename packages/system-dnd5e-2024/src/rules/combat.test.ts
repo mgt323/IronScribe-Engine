@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { loadCatalog } from '../catalog/catalog.js';
 import { monsterToEntity } from '../catalog/spawn.js';
 import { characterToEntity } from './character.js';
-import { combatPhase, readEncounter } from './combat.js';
+import { combatPhase, dndTurnEnd, readEncounter } from './combat.js';
 import { createDnd5eSystem } from './system.js';
 import { sampleCharacter } from './testing/sample.js';
 
@@ -58,7 +58,51 @@ describe('combat steps', () => {
   it('hands control to the player on their turn', () => {
     const state = scene(['hero', 'goblin_1'], [hero(), gob('goblin_1')]);
     expect(system.nextCombatStep?.(state, 'hero')).toBeNull();
-    expect(system.turnEnd?.(state, 'hero')).toEqual({ kind: 'advanceTurn' });
+    expect(system.turnEnd?.(state, 'hero')).toBeNull();
+  });
+
+  it('ends a spent Rogue Action, an explicit end, incapacitation, and an NPC turn', () => {
+    const fresh = scene(['hero', 'goblin_1'], [hero(), gob('goblin_1')]);
+    const engine = createEngine({ system, initialState: fresh });
+    const dagger = engine
+      .menu('hero')
+      .actions.find((action) => action.actionId === 'weapon:dagger');
+    if (!dagger) throw new Error('missing dagger');
+    engine.perform({ actorId: 'hero', actionAlias: dagger.alias, targetAlias: 'T1' });
+    expect(system.turnEnd?.(engine.state, 'hero')).toEqual({ kind: 'advanceTurn' });
+
+    const ended = createEngine({ system, initialState: fresh });
+    const end = ended.menu('hero').actions.find((action) => action.actionId === 'combat:end-turn');
+    if (!end) throw new Error('missing End Turn');
+    ended.perform({ actorId: 'hero', actionAlias: end.alias, targetAlias: null });
+    expect(system.turnEnd?.(ended.state, 'hero')).toEqual({ kind: 'advanceTurn' });
+
+    const stunned = {
+      ...hero(),
+      system: { ...hero().system, conditions: { ids: ['incapacitated'], exhaustion: 0 } },
+    };
+    expect(
+      system.turnEnd?.(scene(['hero', 'goblin_1'], [stunned, gob('goblin_1')]), 'hero'),
+    ).toEqual({ kind: 'advanceTurn' });
+
+    const npcTurn = scene(['goblin_1', 'hero'], [hero(), gob('goblin_1')]);
+    expect(system.turnEnd?.(npcTurn, 'goblin_1')).toEqual({ kind: 'advanceTurn' });
+  });
+
+  it('returns null for a noncurrent actor or when no encounter is active', () => {
+    const npcTurn = scene(['goblin_1', 'hero'], [hero(), gob('goblin_1')]);
+    expect(system.turnEnd?.(npcTurn, 'hero')).toBeNull();
+    const open = applyEvents(createInitialState({ seed: 1 }), [
+      { type: 'entity.spawned', entity: hero() },
+      { type: 'entity.spawned', entity: gob('goblin_1') },
+    ]);
+    expect(system.turnEnd?.(open, 'hero')).toBeNull();
+  });
+
+  it('keeps two-argument dndTurnEnd compatible by advancing when catalog is omitted', () => {
+    const state = scene(['hero', 'goblin_1'], [hero(), gob('goblin_1')]);
+    expect(dndTurnEnd(state, 'hero')).toEqual({ kind: 'advanceTurn' });
+    expect(dndTurnEnd(state, 'hero', catalog)).toBeNull();
   });
 
   it('an NPC with no legal action still ends its turn', () => {

@@ -13,6 +13,7 @@ import { isIncapacitated, readConditions } from './conditions.js';
 import { isDead, isDying } from './death-saves.js';
 import type { EncounterState } from './initiative.js';
 import { hydraTurnEnd } from './hydra.js';
+import { buildMenu } from './menu.js';
 import { chooseNpcAction } from './npc-policy.js';
 import { expendedRecharges } from './usage.js';
 
@@ -129,10 +130,24 @@ export function dndNextCombatStep(
   return { kind: 'action', request };
 }
 
-export function dndTurnEnd(state: GameState, actorId: EntityId): Procedure | null {
+export function dndTurnEnd(
+  state: GameState,
+  actorId: EntityId,
+  catalog?: Catalog,
+): Procedure | null {
   const encounter = readEncounter(state);
   if (!encounter || encounter.order[encounter.turnIndex]?.entityId !== actorId) return null;
-  return { kind: 'advanceTurn' };
+  const actor = state.entities[actorId];
+  if (
+    encounter.turnEnded ||
+    catalog === undefined ||
+    actor?.system['character'] === undefined ||
+    !canAct(actor)
+  ) {
+    return { kind: 'advanceTurn' };
+  }
+  const menu = buildMenu(state, actorId, catalog);
+  return menu.actions.some((action) => action.cost !== 'endTurn') ? null : { kind: 'advanceTurn' };
 }
 
 /** Encounter state for a new turn or round: recharge and turn spending reset. */
