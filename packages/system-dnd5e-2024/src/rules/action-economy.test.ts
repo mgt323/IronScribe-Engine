@@ -1,7 +1,9 @@
+import { createScriptedRng } from '@iron-scribe/dice';
 import {
   applyEvents,
   createEngine,
   createInitialState,
+  replay,
   type Entity,
   type GameState,
 } from '@iron-scribe/engine-core';
@@ -10,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { loadCatalog } from '../catalog/catalog.js';
 import { monsterToEntity } from '../catalog/spawn.js';
 import { characterToEntity } from './character.js';
+import { readEncounter } from './combat.js';
 import { FRESH_DEATH_SAVES } from './death-saves.js';
 import { createDnd5eSystem } from './system.js';
 import { clericSheet, sampleCharacter } from './testing/sample.js';
@@ -77,6 +80,29 @@ function ids(state: GameState, actorId = 'hero') {
 
 function costOf(state: GameState, actionId: string) {
   return menuOf(state).actions.find((action) => action.actionId === actionId)?.cost;
+}
+
+function fight(entities: Entity[], extra: Record<string, unknown> = {}): GameState {
+  return scene(entities, {
+    round: 1,
+    turnIndex: 0,
+    acted: [],
+    order: entities.map((entity) => ({ entityId: entity.id, total: 10 })),
+    ...extra,
+  });
+}
+
+function perform(engine: ReturnType<typeof createEngine>, actionId: string, targetId?: string) {
+  const menu = engine.menu('hero');
+  const action = menu.actions.find((entry) => entry.actionId === actionId);
+  if (!action) throw new Error(`not on the menu: ${actionId}`);
+  const target = targetId ? menu.targets.find((entry) => entry.entityId === targetId) : undefined;
+  if (action.needsTarget && !target) throw new Error(`not a target: ${targetId ?? ''}`);
+  return engine.perform({
+    actorId: 'hero',
+    actionAlias: action.alias,
+    targetAlias: action.needsTarget ? (target?.alias ?? null) : null,
+  });
 }
 
 describe('action economy menu (8B.02)', () => {
@@ -161,5 +187,108 @@ describe('action economy menu (8B.02)', () => {
     const menu = menuOf(state, 'goblin_1');
     expect(menu.actions.length).toBeGreaterThan(0);
     expect(menu.actions.every((action) => action.cost === undefined)).toBe(true);
+  });
+});
+
+describe('action economy spending (8B.03)', () => {
+  it('marks Action even on a miss, and leaves the input encounter untouched', () => {
+    const state = fight([healer(10), gob('goblin_1')]);
+    const before = readEncounter(state);
+    const menu = system.availableActions(state, 'hero');
+    const action = menu.actions.find((entry) => entry.actionId === 'weapon:dagger');
+    const target = menu.targets[0];
+    if (!action || !target) throw new Error('missing menu');
+    const resolution = system.resolve(
+      state,
+      { actorId: 'hero', action, target, targets: [target] },
+      createScriptedRng([1, 1]),
+    );
+    expect(readEncounter(state)).toEqual(before);
+    const next = applyEvents(state, resolution.events, system);
+    expect(readEncounter(next)).toMatchObject({
+      round: 1,
+      turnIndex: 0,
+      acted: [],
+      turnActionUsed: true,
+    });
+    expect(readEncounter(next)?.turnBonusUsed).toBeUndefined();
+    expect(readEncounter(next)?.turnSpellSlotUsed).toBeUndefined();
+  });
+
+  it('records a slot spell and leaves a cantrip without turnSpellSlotUsed', () => {
+    const slotEngine = createEngine({
+      system,
+      initialState: fight([healer(4), gob('goblin_1')]),
+    });
+    perform(slotEngine, 'spell:healing-word', 'goblin_1');
+    expect(readEncounter(slotEngine.state)).toMatchObject({
+      turnBonusUsed: true,
+      turnSpellSlotUsed: true,
+    });
+    expect(readEncounter(slotEngine.state)?.turnActionUsed).toBeUndefined();
+
+    const cantripEngine = createEngine({
+      system,
+      initialState: fight([healer(10), gob('goblin_1')]),
+    });
+    perform(cantripEngine, 'spell:fire-bolt', 'goblin_1');
+    expect(readEncounter(cantripEngine.state)?.turnActionUsed).toBe(true);
+    expect(readEncounter(cantripEngine.state)?.turnSpellSlotUsed).toBeUndefined();
+  });
+
+  it('accumulates Action, Bonus, and slot flags across two steps', () => {
+    const engine = createEngine({
+      system,
+      initialState: fight([healer(4), gob('goblin_1')]),
+    });
+    perform(engine, 'spell:healing-word:self');
+    perform(engine, 'weapon:dagger', 'goblin_1');
+    expect(readEncounter(engine.state)).toMatchObject({
+      turnActionUsed: true,
+      turnBonusUsed: true,
+      turnSpellSlotUsed: true,
+      round: 1,
+      turnIndex: 0,
+    });
+  });
+
+  it('does not mark flags for out-of-combat or off-turn resolution', () => {
+    const open = scene([healer(10), gob('goblin_1')]);
+    const openEngine = createEngine({ system, initialState: open });
+    perform(openEngine, 'weapon:dagger', 'goblin_1');
+    expect(readEncounter(openEngine.state)).toBeNull();
+
+    const offTurn = fight([healer(10), gob('goblin_1')], { turnIndex: 1 });
+    const offEngine = createEngine({ system, initialState: offTurn });
+    perform(offEngine, 'weapon:dagger', 'goblin_1');
+    expect(readEncounter(offEngine.state)).toEqual(readEncounter(offTurn));
+  });
+
+  it('a free cost spends neither Action nor Bonus', () => {
+    const state = fight([healer(10), gob('goblin_1')]);
+    const menu = system.availableActions(state, 'hero');
+    const action = menu.actions.find((entry) => entry.actionId === 'weapon:dagger');
+    const target = menu.targets[0];
+    if (!action || !target) throw new Error('missing menu');
+    const resolution = system.resolve(
+      state,
+      {
+        actorId: 'hero',
+        action: { ...action, cost: 'free' },
+        target,
+        targets: [target],
+      },
+      createScriptedRng([15, 2]),
+    );
+    const next = applyEvents(state, resolution.events, system);
+    expect(readEncounter(next)?.turnActionUsed).toBeUndefined();
+    expect(readEncounter(next)?.turnBonusUsed).toBeUndefined();
+  });
+
+  it('replays spending including RNG', () => {
+    const initial = fight([healer(4), gob('goblin_1')]);
+    const engine = createEngine({ system, initialState: initial });
+    perform(engine, 'spell:healing-word:self');
+    expect(replay(initial, engine.commits, system)).toEqual(engine.state);
   });
 });

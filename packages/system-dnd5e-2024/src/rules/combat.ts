@@ -135,9 +135,16 @@ export function dndTurnEnd(state: GameState, actorId: EntityId): Procedure | nul
   return { kind: 'advanceTurn' };
 }
 
-/** Encounter state for a new turn or round: nobody has rolled recharge yet. */
+/** Encounter state for a new turn or round: recharge and turn spending reset. */
 function freshTurn(encounter: EncounterState): EncounterState {
-  const { recharged: _recharged, ...rest } = encounter;
+  const {
+    recharged: _recharged,
+    turnActionUsed: _turnActionUsed,
+    turnBonusUsed: _turnBonusUsed,
+    turnEnded: _turnEnded,
+    turnSpellSlotUsed: _turnSpellSlotUsed,
+    ...rest
+  } = encounter;
   return rest;
 }
 

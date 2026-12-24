@@ -86,6 +86,59 @@ describe('combat steps', () => {
     expect(readEncounter(engine.state)).toMatchObject({ round: 2, turnIndex: 0, acted: [] });
   });
 
+  it('clears turn spending flags on advanceTurn and advanceRound, keeping the rest', () => {
+    const flags = {
+      turnActionUsed: true,
+      turnBonusUsed: true,
+      turnEnded: true,
+      turnSpellSlotUsed: true,
+      recharged: ['goblin_1'],
+    };
+    const turnEngine = createEngine({
+      system,
+      initialState: scene(['hero', 'goblin_1'], [hero(), gob('goblin_1')]),
+    });
+    turnEngine.commit('seed flags', [
+      {
+        type: 'state.systemDataSet',
+        key: 'encounter',
+        value: { ...readEncounter(turnEngine.state), ...flags } as never,
+      },
+    ]);
+    turnEngine.runProcedure('t', { kind: 'advanceTurn' });
+    expect(readEncounter(turnEngine.state)).toEqual({
+      round: 1,
+      turnIndex: 1,
+      acted: ['hero'],
+      order: [
+        { entityId: 'hero', total: 10 },
+        { entityId: 'goblin_1', total: 10 },
+      ],
+    });
+
+    const roundEngine = createEngine({
+      system,
+      initialState: scene(['hero', 'goblin_1'], [hero(), gob('goblin_1')], 2),
+    });
+    roundEngine.commit('seed flags', [
+      {
+        type: 'state.systemDataSet',
+        key: 'encounter',
+        value: { ...readEncounter(roundEngine.state), ...flags } as never,
+      },
+    ]);
+    roundEngine.runProcedure('t', { kind: 'advanceRound' });
+    expect(readEncounter(roundEngine.state)).toEqual({
+      round: 2,
+      turnIndex: 0,
+      acted: [],
+      order: [
+        { entityId: 'hero', total: 10 },
+        { entityId: 'goblin_1', total: 10 },
+      ],
+    });
+  });
+
   it('is suspended, not ended, while the player is down and hostiles live', () => {
     const down = { ...hero(), hp: { current: 0, max: 10, temp: 0 } } as Entity;
     const state = scene(['goblin_1', 'hero'], [down, gob('goblin_1')]);
