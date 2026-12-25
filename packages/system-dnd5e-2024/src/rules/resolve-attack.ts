@@ -16,6 +16,7 @@ import { readCharacter } from './character.js';
 import { readConditions } from './conditions.js';
 import { readCreature } from './creature.js';
 import { dealDamage, entityOf } from './deal-damage.js';
+import { rollBlessBonus } from './effects.js';
 import { breakHideEvents } from './hide.js';
 import { sneakAttackApplies, sneakAttackEvents, sneakDiceFor } from './sneak-attack.js';
 import { rollMonsterDamage, rollWeaponDamage, type DamagePart } from './damage.js';
@@ -72,16 +73,22 @@ export function attackOnce(
   const defender = entityOf(state, defenderId);
   const defenderView = readCreature(defender, catalog);
 
+  const bless = rollBlessBonus(state, attacker.id, rng);
   const result = attackRoll(rng, {
     bonus: pending.bonus,
     ac: defenderView.ac,
     attackKind: pending.attackKind,
     attacker: readConditions(attacker),
     target: readConditions(defender),
+    extraBonus: bless.bonus,
   });
   const outcome = !result.hit ? 'miss' : result.critical ? 'critical hit' : 'hit';
+  const note = bless.note ? ` ${bless.note}` : '';
   const facts: Fact[] = [
-    { key: 'attack', text: `${String(result.total)} vs AC ${String(result.ac)}, ${outcome}` },
+    {
+      key: 'attack',
+      text: `${String(result.total)} vs AC ${String(result.ac)}, ${outcome}${note}`,
+    },
   ];
   const revealed = breakHideEvents(attacker);
   if (!result.hit) return { events: revealed, facts };

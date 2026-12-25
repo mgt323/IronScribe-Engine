@@ -12,9 +12,10 @@ import type { Catalog } from '../catalog/catalog.js';
 import type { Ability } from '../catalog/schema.js';
 import type { MonsterAction } from '../catalog/schema-monster.js';
 import { savingThrow } from './checks.js';
-import { readConditions } from './conditions.js';
+import { readConditions, rollEffects } from './conditions.js';
 import { readCreature } from './creature.js';
 import { dealDamage, entityOf } from './deal-damage.js';
+import { rollBlessBonus } from './effects.js';
 import { rollMonsterDamage, type DamagePart } from './damage.js';
 import { ABILITY_LABEL } from './modifiers.js';
 
@@ -60,19 +61,28 @@ export function resolveSaveEffect(
   for (const id of new Set(targetIds)) {
     const target = entityOf(running, id);
     if (target.hp.current <= 0) continue;
+    const conditions = readConditions(target);
+    const autoFail = rollEffects({
+      kind: 'save',
+      ability: effect.ability,
+      conditions,
+    }).autoFail;
+    const bless = autoFail ? { bonus: 0, note: null } : rollBlessBonus(running, id, rng);
     const result = savingThrow(rng, {
       bonus: readCreature(target, catalog).saveBonus(effect.ability),
       dc: effect.dc,
-      conditions: readConditions(target),
+      conditions,
       ability: effect.ability,
+      extraBonus: bless.bonus,
     });
     const label = `${id} ${ABILITY_LABEL[effect.ability]} save`;
     const outcome = result.success ? 'success' : 'failure';
+    const note = bless.note ? ` ${bless.note}` : '';
     facts.push({
       key: 'save',
       text: result.autoFail
         ? `${label} auto-fail vs DC ${String(effect.dc)}`
-        : `${label} ${String(result.total)} vs DC ${String(effect.dc)}, ${outcome}`,
+        : `${label} ${String(result.total)} vs DC ${String(effect.dc)}, ${outcome}${note}`,
     });
     const taken = result.success
       ? effect.onSuccess === 'half'

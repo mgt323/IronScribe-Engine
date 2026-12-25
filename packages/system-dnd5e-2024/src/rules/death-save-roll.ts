@@ -9,7 +9,7 @@ import {
 } from '@iron-scribe/engine-core';
 
 import { conditionEvents, readConditions, rollEffects } from './conditions.js';
-import { clearEncounterEndEffects } from './effects.js';
+import { clearEncounterEndEffects, rollBlessBonus } from './effects.js';
 import { isInScene } from './scene.js';
 import { readDeathSaves, setDeathSaves, isDying, type DeathSaveState } from './death-saves.js';
 
@@ -59,14 +59,19 @@ export function runDeathSave(state: GameState, actorId: string, rng: Rng): Resol
     ability: 'con',
     conditions: readConditions(entity),
   }).penalty;
-  const rolled = rollD20(rng, { mode: 'normal', modifier: -penalty });
+  const bless = rollBlessBonus(state, actorId, rng);
+  const note = bless.note ? ` ${bless.note}` : '';
+  const rolled = rollD20(rng, { mode: 'normal', modifier: -penalty + bless.bonus });
   const max = entity.hp.max;
 
   if (rolled.natural === 20) {
     return {
       events: wake(entity),
       facts: [
-        { key: 'death_save', text: 'Death save: natural 20, regains 1 HP and consciousness' },
+        {
+          key: 'death_save',
+          text: `Death save: natural 20, regains 1 HP and consciousness${note}`,
+        },
         { key: 'hp', text: `${actorId} 1/${String(max)}` },
       ],
     };
@@ -76,13 +81,13 @@ export function runDeathSave(state: GameState, actorId: string, rng: Rng): Resol
   let label: string;
   if (rolled.natural === 1) {
     failures += 2;
-    label = 'Death save: natural 1, two failures';
+    label = `Death save: natural 1, two failures${note}`;
   } else if (rolled.total >= DEATH_SAVE_DC) {
     successes += 1;
-    label = `Death save ${String(rolled.total)} vs DC ${String(DEATH_SAVE_DC)}, success`;
+    label = `Death save ${String(rolled.total)} vs DC ${String(DEATH_SAVE_DC)}, success${note}`;
   } else {
     failures += 1;
-    label = `Death save ${String(rolled.total)} vs DC ${String(DEATH_SAVE_DC)}, failure`;
+    label = `Death save ${String(rolled.total)} vs DC ${String(DEATH_SAVE_DC)}, failure${note}`;
   }
   const facts: Fact[] = [{ key: 'death_save', text: label }];
 
