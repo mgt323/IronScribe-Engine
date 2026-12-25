@@ -30,8 +30,13 @@ export function auditTurn(turn) {
     return bad;
   }
 
-  // Hero's turn stayed open -> no NPC may have acted after the hero's commit.
-  if (viewBudget !== null) {
+  // Hero stayed on the exact same turn -> no NPC may have acted after the hero's commit.
+  const sameTurn =
+    turn.before.encounter !== null &&
+    turn.after.encounter !== null &&
+    turn.after.encounter.round === turn.before.encounter.round &&
+    turn.after.encounter.turnIndex === turn.before.encounter.turnIndex;
+  if (sameTurn && viewBudget !== null) {
     const heroIdx = commits.findIndex((c) => c.request?.actorId === HERO);
     if (heroIdx >= 0) {
       const npcAfter = commits.slice(heroIdx + 1).find((c) => {

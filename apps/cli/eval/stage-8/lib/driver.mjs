@@ -62,6 +62,7 @@ export function createCtx({
     turns: [],
     setups: [],
     intents: [],
+    client,
     engine: () => session.orchestrator.engine,
     state: () => session.orchestrator.engine.state,
     inconclusive: (why) => {

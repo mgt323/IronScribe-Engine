@@ -102,7 +102,7 @@ export function createOracleClient() {
     async generateObject(req) {
       const line = lastPlayerLine(req.prompt.scene);
       if (req.name === 'turn_intent') {
-        if (END_TURN.test(line)) {
+        if (END_TURN.test(line) || ACTION_HINT.test(line)) {
           const data = req.schema.parse({
             spawnIsNew: false,
             spawn1Query: null,

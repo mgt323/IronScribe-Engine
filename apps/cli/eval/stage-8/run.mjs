@@ -18,6 +18,7 @@ import {
   unreachable,
 } from '../stage-7a/lib/client.mjs';
 import { report } from '../stage-7a/lib/report.mjs';
+import { ACTION_ECONOMY_CASES } from './cases/action-economy.mjs';
 import { HARDENING_CASES } from './cases/hardening.mjs';
 import { auditCase } from './lib/audit.mjs';
 import { Inconclusive, createCtx } from './lib/driver.mjs';
@@ -59,7 +60,7 @@ async function makeClient(o) {
 }
 
 function selectCases(o) {
-  let cases = [...HARDENING_CASES];
+  let cases = [...HARDENING_CASES, ...ACTION_ECONOMY_CASES];
   if (o.tier) cases = cases.filter((c) => c.tier === o.tier);
   if (o.only) cases = cases.filter((c) => c.id.includes(o.only) || c.category.includes(o.only));
   if (o.kind) cases = cases.filter((c) => kindOf(c) === o.kind);
