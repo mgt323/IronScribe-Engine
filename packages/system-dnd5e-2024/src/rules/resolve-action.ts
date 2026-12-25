@@ -10,7 +10,9 @@ import {
 import type { Catalog } from '../catalog/catalog.js';
 import type { MonsterAction } from '../catalog/schema-monster.js';
 import { readMonsterSnapshot } from '../catalog/spawn.js';
+import { readEncounter } from './combat.js';
 import { entityOf } from './deal-damage.js';
+import type { EncounterState } from './initiative.js';
 import { resolveAttack } from './resolve-attack.js';
 import { resolveMultiattack } from './resolve-multiattack.js';
 import { resolveMonsterSave } from './resolve-save.js';
@@ -27,17 +29,16 @@ function monsterAction(actor: Entity, request: ResolvedRequest): MonsterAction |
   return readMonsterSnapshot(actor).actions.find((entry) => entry.id === wanted);
 }
 
-/**
- * The one entry point for menu actions: weapon and monster attacks, Multiattack, monster
- * save actions, and character spells. A limited monster action records its use as an event.
- */
-export function resolveAction(
+function dispatch(
   state: GameState,
   request: ResolvedRequest,
   rng: Rng,
   catalog: Catalog,
 ): Resolution {
   const actor = entityOf(state, request.actorId);
+  if (request.action.actionId === 'combat:end-turn') {
+    return { events: [], facts: [{ key: 'turn', text: `${actor.name} ends their turn` }] };
+  }
   if (request.action.actionId.startsWith(SPELL_PREFIX)) {
     return resolveSpell(state, request, rng, catalog);
   }
@@ -61,4 +62,54 @@ export function resolveAction(
       : resolveAttack(state, request, rng, catalog);
   if (!action) return done;
   return { events: [...done.events, ...useActionEvents(actor, action)], facts: done.facts };
+}
+
+function spentSpellSlot(request: ResolvedRequest, resolution: Resolution): boolean {
+  return resolution.events.some(
+    (event) =>
+      event.type === 'entity.systemDataSet' &&
+      event.entityId === request.actorId &&
+      event.key === 'spellSlotsUsed',
+  );
+}
+
+/** After a successful resolve, record Action/Bonus/slot use for the current combatant. */
+function accountTurn(
+  state: GameState,
+  request: ResolvedRequest,
+  resolution: Resolution,
+): Resolution {
+  const encounter = readEncounter(state);
+  if (!encounter || encounter.order[encounter.turnIndex]?.entityId !== request.actorId) {
+    return resolution;
+  }
+  const cost = request.action.cost ?? 'action';
+  const next: EncounterState = {
+    ...encounter,
+    ...(cost === 'action' ? { turnActionUsed: true } : {}),
+    ...(cost === 'bonus' ? { turnBonusUsed: true } : {}),
+    ...(cost === 'endTurn' ? { turnEnded: true } : {}),
+    ...(spentSpellSlot(request, resolution) ? { turnSpellSlotUsed: true } : {}),
+  };
+  return {
+    events: [
+      ...resolution.events,
+      { type: 'state.systemDataSet', key: 'encounter', value: next as never },
+    ],
+    facts: resolution.facts,
+  };
+}
+
+/**
+ * The one entry point for menu actions: weapon and monster attacks, Multiattack, monster
+ * save actions, and character spells. A limited monster action records its use as an event.
+ * Successful resolution by the current combatant also records turn spending.
+ */
+export function resolveAction(
+  state: GameState,
+  request: ResolvedRequest,
+  rng: Rng,
+  catalog: Catalog,
+): Resolution {
+  return accountTurn(state, request, dispatch(state, request, rng, catalog));
 }

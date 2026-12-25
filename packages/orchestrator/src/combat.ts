@@ -152,9 +152,9 @@ export function openEncounter(engine: Engine, system: RuleSystem, actorId: Entit
 }
 
 /**
- * One player turn inside combat: open the encounter, let faster NPCs act, run the
- * player's action (skipped when the player went down first), end their turn, then
- * let the NPCs after them act until it is the player's turn again.
+ * One player step inside combat: open the encounter, let faster NPCs act, run the
+ * player's action (skipped when the player went down first), end the turn only when
+ * the rules say so, then let later NPCs act until it is the player's turn again.
  */
 export function runPlayerTurn(
   engine: Engine,

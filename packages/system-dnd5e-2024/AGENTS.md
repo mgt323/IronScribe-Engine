@@ -51,7 +51,9 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
   Medium 15, Hard 20, Very Hard 25, Nearly Impossible 30. Otherwise it returns
   `PROJECT_DEFAULT_CHECK_DC` (12). That 12 is a Stage 6 fallback, not an SRD band,
   and the model never supplies it
-- Combat (7A): `state.system.encounter` is `{round, turnIndex, acted, order}`.
+- Combat (7A): `state.system.encounter` is `{round, turnIndex, acted, order}`,
+  plus optional 8B flags `turnActionUsed`, `turnBonusUsed`, `turnEnded`,
+  `turnSpellSlotUsed` (absent means false).
   `initiative` gives one shared d20 per `templateRef` (ties: total, DEX score,
   player, spawn order). Procedures `advanceTurn`, `advanceRound`, `endEncounter`
   are dice-free. `nextCombatStep` has NPCs follow `chooseNpcAction` (`npc-policy.ts`); null means the player is up or combat is suspended (player down,
@@ -180,3 +182,33 @@ beyond Dexterity. Class features are not actions yet (Innate Sorcery and similar
 - Once per turn: `entity.system.sneakAttackTurn` is `round:turnIndex`, so a reaction on another
   creature's turn can use it again. Outside an encounter no turn is tracked
 - Extra dice are added to the weapon damage part (one defense pass), doubled on a critical hit; fact `sneak`
+
+## Action economy (8B)
+
+- Character weapons cost `action`. A character spell costs `bonus` when
+  `castingTime === 'Bonus Action'`, otherwise `action`. No spell-id special
+  case. Monster menus stay unpriced
+- Hide a `:self` heal at full HP. Drop a targeted entry whose `validTargets`
+  is an explicit empty list. Omitted `validTargets` means every listed target
+- On the active character's turn, drop entries whose cost is already spent,
+  and drop a targeted entry with no legal target. After one spell slot is
+  spent this turn (`turnSpellSlotUsed`), leveled spells leave the menu;
+  cantrips stay. Append targetless `combat:end-turn` (`cost: 'endTurn'`).
+  `turnBudget` is derived from the remaining legal entries (`true` = usable
+  now). `canEndTurn` follows the presence of End Turn. An already-ended turn
+  offers `{ actions: [], targets }` and no budget
+- A successful resolve by the current combatant writes the matching spent
+  flag. A slot spell also sets `turnSpellSlotUsed`. End Turn sets `turnEnded`
+  and records `${name} ends their turn`
+- `freshTurn` strips the four flags (and `recharged`) on `advanceTurn` and
+  `advanceRound`. `joinEncounter` does not reset them
+- `dndTurnEnd(state, actorId, catalog?)`: not the current actor or no
+  encounter → `null`. `turnEnded`, omitted catalog, an NPC, or a creature
+  that cannot act → `advanceTurn`. Otherwise rebuild the menu and return
+  `null` while any action cost is not `endTurn`; if End Turn is the only
+  legal move, advance automatically. `createDnd5eSystem` passes the catalog
+- Follow-up for 8C (`menu.ts`): `hasHeal` is currently derived from
+  `menuSpells` (filtered by `turnSpellSlotUsed`, not `turnBonusUsed`). Once
+  non-slot Bonus Actions such as Innate Sorcery exist, filter `spells` by
+  `remainingThisTurn` before computing `hasHeal` so a spent Bonus Action
+  cannot unlock downed-ally targets for a Bonus Action heal

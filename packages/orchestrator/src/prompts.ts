@@ -37,12 +37,19 @@ export function buildIntentPrompt(
       'Nearby (not engaged):',
       roster(state, 'nearby'),
       '',
-      'Report, in this order: (1) spawnIsNew: true only if the sentence introduces creatures or people who are NOT already listed under Present or Nearby (not engaged) (a creature, a guard, a merchant, a dog); false if the player talks about, attacks, or ambushes someone who is already listed. "a creature" while that creature is listed means that creature: false. Compare with both lists before you answer. (2) Up to three catalog spawns, in order: spawn1Query, spawn1Count (1-10), spawn1Attitude (friendly, neutral or hostile) and spawn1Proximity (engaged or nearby), then the same fields for spawn2 and spawn3. engaged means they join the scene and a fight. nearby means they are in the area but not in the fight (guards at the gate while you talk to someone else). A later slot needs the earlier ones. Leave unused slots null, including proximity. One kind of creature per slot, so "a scout and two riders" is spawn1 scout count 1 and spawn2 rider count 2, with spawn3 null. The three counts together are at most 10. Keep the words that pick a variant (the full named kind, not a shorter family word). All twelve spawn fields are null when spawnIsNew is false or nobody new appears. Never use an id from Present or Nearby as a query. (3) A check (ability id and skill id, or null) and whether the actor also wants one sheet action. A stance or preparation ("I prepare to fight", "I ready my weapon", "I grip my weapon") is not an action: set wantsAction to false unless the player actually strikes, shoots, or otherwise uses a weapon now. Attacking is a sheet action and rolls itself: for a plain attack set the check to null. Use a check only for a separate uncertain feat. Sneaking, hiding, or creeping up before a strike is that feat: set checkAbility dex and checkSkill stealth, and still set wantsAction true for the strike. Do not choose aliases or a DC.',
+      'Report, in this order: (1) spawnIsNew: true only if the sentence introduces creatures or people who are NOT already listed under Present or Nearby (not engaged) (a creature, a guard, a merchant, a dog); false if the player talks about, attacks, or ambushes someone who is already listed. "a creature" while that creature is listed means that creature: false. Compare with both lists before you answer. (2) Up to three catalog spawns, in order: spawn1Query, spawn1Count (1-10), spawn1Attitude (friendly, neutral or hostile) and spawn1Proximity (engaged or nearby), then the same fields for spawn2 and spawn3. engaged means they join the scene and a fight. nearby means they are in the area but not in the fight (guards at the gate while you talk to someone else). A later slot needs the earlier ones. Leave unused slots null, including proximity. One kind of creature per slot, so "a scout and two riders" is spawn1 scout count 1 and spawn2 rider count 2, with spawn3 null. The three counts together are at most 10. Keep the words that pick a variant (the full named kind, not a shorter family word). All twelve spawn fields are null when spawnIsNew is false or nobody new appears. Never use an id from Present or Nearby as a query. (3) A check (ability id and skill id, or null) and whether the actor also wants one sheet action. A stance or preparation ("I prepare to fight", "I ready my weapon", "I grip my weapon") is not an action: set wantsAction to false unless the player actually strikes, shoots, or otherwise uses a weapon now. Explicitly ending or passing a turn requests a menu action: set wantsAction to true. Attacking is a sheet action and rolls itself: for a plain attack set the check to null. Use a check only for a separate uncertain feat. Sneaking, hiding, or creeping up before a strike is that feat: set checkAbility dex and checkSkill stealth, and still set wantsAction true for the strike. Do not choose aliases or a DC.',
       '',
       `Player: ${playerInput}`,
     ].join('\n'),
   );
 }
+
+const COST_TAG = {
+  action: 'Action',
+  bonus: 'Bonus Action',
+  free: 'Free',
+  endTurn: 'End Turn',
+} as const;
 
 function actionLine(action: ActionMenu['actions'][number]): string {
   const notes: string[] = [];
@@ -56,8 +63,17 @@ function actionLine(action: ActionMenu['actions'][number]): string {
         : `valid targets: ${action.validTargets.join(', ')}`,
     );
   }
+  const cost = action.cost === undefined ? '' : ` [${COST_TAG[action.cost]}]`;
   const suffix = notes.length > 0 ? ` (${notes.join(') (')})` : '';
-  return `${action.alias} ${action.actionId} — ${action.label}${suffix}`;
+  return `${action.alias} ${action.actionId} — ${action.label}${cost}${suffix}`;
+}
+
+function budgetLine(menu: ActionMenu): string | null {
+  if (menu.turnBudget === undefined) return null;
+  const parts: string[] = [];
+  if (menu.turnBudget.action) parts.push('Action');
+  if (menu.turnBudget.bonus) parts.push('Bonus');
+  return parts.length > 0 ? `Budget: ${parts.join(', ')}` : 'Budget: none';
 }
 
 function defaultTargetRule(menu: ActionMenu, lastTarget?: MenuTarget): string {
@@ -95,6 +111,7 @@ export function buildDecisionPrompt(
       : menu.targets
           .map((target) => `${target.alias} ${target.entityId} — ${target.label}`)
           .join('\n');
+  const budget = budgetLine(menu);
   return prompt(
     [
       'Actions:',
@@ -102,7 +119,9 @@ export function buildDecisionPrompt(
       'Targets:',
       targets,
       '',
+      ...(budget === null ? [] : [budget]),
       'Choose one legal alias. Use kind "none" and null aliases when nothing legal matches. Do not invent a target.',
+      'Choose End Turn only when the player explicitly ends or passes their turn, with null targets. Flavor or stance is kind "none" with null aliases.',
       'Fill secondaryTargetAlias and tertiaryTargetAlias only when the player names several targets, for an action that takes several (an area effect or a multi-hit action). Otherwise leave them null. The slots are in order, one per hit or sub-attack, so a target may repeat: a multi-hit action with two hits on T1 and one on T2 is T1, T1, T2. For an area effect list each affected target once.',
       defaultTargetRule(menu, lastTarget),
       '',

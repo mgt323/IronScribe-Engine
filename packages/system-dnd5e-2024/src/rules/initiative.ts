@@ -27,6 +27,14 @@ export interface EncounterState {
   readonly order: readonly EncounterOrderEntry[];
   /** NPCs that already rolled recharge this turn. Absent when none; `advanceTurn` clears it. */
   readonly recharged?: readonly string[];
+  /** Active combatant spent their Action this turn. Absent means false. */
+  readonly turnActionUsed?: boolean;
+  /** Active combatant spent their Bonus Action this turn. Absent means false. */
+  readonly turnBonusUsed?: boolean;
+  /** Active combatant explicitly ended the turn. Absent means false. */
+  readonly turnEnded?: boolean;
+  /** Active combatant expended a spell slot this turn. Absent means false. */
+  readonly turnSpellSlotUsed?: boolean;
 }
 
 export interface InitiativeStats {

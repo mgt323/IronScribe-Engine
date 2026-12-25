@@ -28,10 +28,19 @@ state except by calling the engine.
   prompt, reply or partial text and error attach to that same entry
 - No decision call when no menu action is usable (every action needs a target
   and none is present): the turn ends as `none`
-- `undoTurn` / `redoTurn` each call `engine.restore` once for the whole turn.
-  Clarify, none, and a failed object call do not push history. A failed object
-  call restores the pre-turn snapshot and does not leave those commits on the
-  engine redo stack
+- `undoTurn` / `redoTurn` each restore one player step, including any NPC
+  response to that input. One step may contain several engine commits and
+  still has one undo entry. Clarify, none, and a failed object call do not
+  push history. A failed object call restores the pre-turn snapshot and does
+  not leave those commits on the engine redo stack
+- Decision prompt: tag a supplied `cost` as `[Action]`, `[Bonus Action]`,
+  `[Free]`, or `[End Turn]`. After the Targets block, print `Budget: Action,
+Bonus`, `Budget: Action`, `Budget: Bonus`, or `Budget: none` when
+  `turnBudget` is present; omit the line when it is absent. Choose End Turn
+  only when the player explicitly ends or passes their turn, with null
+  targets. Flavor or stance is `kind: "none"`. Intent: explicitly ending or
+  passing a turn requests a menu action (`wantsAction` true). A stance still
+  leaves `wantsAction` false
 - The narration prompt adds plain `Outcome:` lines (an `attack` fact with "miss"
   is a MISS, otherwise a HIT; no `damage`/`hp` fact means nobody is wounded) and
   labels `initiative` facts as turn order, so a terse roll line cannot be narrated
@@ -43,10 +52,12 @@ state except by calling the engine.
 - Mixed spawns (7C.2, proximity in 7C.3): three slots, `spawn1` … `spawn3`, each query, count, attitude and proximity (`engaged` or `nearby`), all required and nullable. A null proximity on a filled slot is engaged. Slots are filled in order. Each count is 1..10 and the sum is at most 10. `spawnFrom` resolves every slot, then commits them as one `spawn`. Engaged creatures spawned during an encounter join that order (`afterSpawn`). An ambiguous slot is kept on the orchestrator with the original line, the check, `wantsAction`, the creatures already matched, and the slots still open. The reply is matched against those candidates (exact id or name, or tokens that fit exactly one) and the intent model is not called. The next ambiguous slot is asked the same way. Then the stored check or action runs. A reply that fits none or several is a new turn
 - Combat loop (`combat.ts`): `runPlayerTurn` opens the encounter, runs
   `advanceCombatUntilPlayer` (NPCs ahead of the player), skips the player's action
-  if they went down, then calls `turnEnd` and the loop again. `/init` also runs
-  the loop. `MAX_COMBAT_STEPS = 32`; past it the turn is restored and
-  `combat_loop_exceeded` thrown. NPC attack facts are key `npc_attack`:
-  `Name (Action): <roll text>`. A `combat_active` spawn is a clarification
+  if they went down, then calls `turnEnd`. A returned procedure ends the turn;
+  `null` leaves the same player in control. The loop then runs until it is
+  the player's turn again. `/init` also runs the loop. `MAX_COMBAT_STEPS = 32`;
+  past it the turn is restored and `combat_loop_exceeded` thrown. NPC attack
+  facts are key `npc_attack`: `Name (Action): <roll text>`. A `combat_active`
+  spawn is a clarification
 - Dying turn: when `system.playerTurnProcedure` returns a procedure, `runTurn` / `runAction` skip
   intent and decision (no model call but narration). NPCs ahead act, the procedure runs at the start
   of the hero's turn, and the player's text goes to the narration as flavor only. Still down: the turn

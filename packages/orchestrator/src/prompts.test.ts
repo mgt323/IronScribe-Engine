@@ -455,3 +455,75 @@ describe('7C.1 outcome attribution', () => {
     expect(dodged).toContain('You take no damage from the enemy attack.');
   });
 });
+
+describe('action costs and turn budget (8B.07)', () => {
+  const costMenu = (turnBudget?: ActionMenu['turnBudget']): ActionMenu => ({
+    actions: [
+      {
+        alias: 'A1',
+        actionId: 'weapon:blade',
+        label: 'Blade',
+        needsTarget: true,
+        cost: 'action',
+      },
+      {
+        alias: 'A2',
+        actionId: 'spell:mend:self',
+        label: 'Mend (self)',
+        needsTarget: false,
+        cost: 'bonus',
+      },
+      {
+        alias: 'A3',
+        actionId: 'combat:end-turn',
+        label: 'End Turn',
+        needsTarget: false,
+        cost: 'endTurn',
+      },
+    ],
+    targets: [{ alias: 'T1', entityId: 'foe_1', label: 'Enemy' }],
+    ...(turnBudget ? { turnBudget } : {}),
+  });
+
+  it('tags supplied costs and keeps alias-first lines, (no target), and contiguous Targets', () => {
+    const scene = buildDecisionPrompt(
+      costMenu({ action: true, bonus: true, canEndTurn: true }),
+      'I wait',
+    ).scene;
+    const lines = actionLines(scene);
+    expect(lines[0]).toBe('A1 weapon:blade — Blade [Action]');
+    expect(lines[1]).toBe('A2 spell:mend:self — Mend (self) [Bonus Action] (no target)');
+    expect(lines[2]).toBe('A3 combat:end-turn — End Turn [End Turn] (no target)');
+    expect(scene).toContain('Targets:\nT1 foe_1 — Enemy\n\n');
+    expect(scene).toMatch(/End Turn only when the player explicitly ends or passes/i);
+    expect(scene).toMatch(/kind ["']none["']/);
+  });
+
+  it('prints a partial, empty, or absent budget without breaking the Targets block', () => {
+    const partial = buildDecisionPrompt(
+      costMenu({ action: true, bonus: false, canEndTurn: true }),
+      'I wait',
+    ).scene;
+    expect(partial).toContain('Budget: Action');
+    expect(partial).not.toContain('Budget: Action, Bonus');
+    expect(partial.split('Targets:\n')[1]?.split('\n\n')[0]).toBe('T1 foe_1 — Enemy');
+
+    const empty = buildDecisionPrompt(
+      costMenu({ action: false, bonus: false, canEndTurn: true }),
+      'I wait',
+    ).scene;
+    expect(empty).toContain('Budget: none');
+
+    const absent = buildDecisionPrompt(costMenu(), 'I wait').scene;
+    expect(absent).not.toContain('Budget:');
+    expect(actionLines(absent)[0]).toBe('A1 weapon:blade — Blade [Action]');
+  });
+
+  it('tells intent that ending a turn is a menu action and stance is still not', () => {
+    const intent = buildIntentPrompt(neutralState, 'hero', 'I end my turn').scene;
+    expect(intent).toContain('\n\nReport, in this order:');
+    expect(intent).toMatch(/ending or passing a turn requests a menu action/i);
+    expect(intent).toMatch(/stance or preparation/i);
+    expect(intent).toMatch(/wantsAction to false/);
+  });
+});

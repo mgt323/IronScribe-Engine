@@ -41,7 +41,7 @@ export function createDnd5eSystem(options: { catalog: Catalog }): RuleSystem {
       return joining.length > 0 ? { kind: 'joinEncounter', entityIds: [...joining] } : null;
     },
     nextCombatStep: (state, playerId) => dndNextCombatStep(state, playerId, catalog),
-    turnEnd: (state, actorId) => dndTurnEnd(state, actorId),
+    turnEnd: (state, actorId) => dndTurnEnd(state, actorId, catalog),
     playerTurnProcedure: (state, actorId) => dndPlayerTurnProcedure(state, actorId),
     isActorDefeated: (state, actorId) => isDead(state.entities[actorId]),
     isHostile: (state, entityId) => state.entities[entityId]?.system['attitude'] === 'hostile',
