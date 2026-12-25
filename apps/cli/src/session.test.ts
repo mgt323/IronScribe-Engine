@@ -505,4 +505,101 @@ describe('cli play', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('loads a saved session atomically into an existing session with a fresh undo boundary', async () => {
+    const catalog = loadCatalog();
+    const dir = mkdtempSync(join(tmpdir(), 'iron-scribe-load-'));
+    try {
+      const saveBPath = join(dir, 'save-b.json');
+      const badJsonPath = join(dir, 'bad.json');
+      const unversionedPath = join(dir, 'old.json');
+      writeFileSync(badJsonPath, '{not json');
+      writeFileSync(unversionedPath, JSON.stringify({ seed: 'old', state: {}, commits: [] }));
+
+      // Create and save session B (Sorcerer)
+      const sessionB = createCliSession({
+        seed: 'seed-b',
+        character: defaultSorcererSheet(),
+        characterName: 'Kael',
+        backstory: 'Storm-touched.',
+        archetype: 'sorcerer',
+        llm: createScriptedLlmClient([{ text: 'A rat.' }]),
+        catalog,
+      });
+      await handleCliLine(sessionB, '/spawn rat 1 hostile', writer());
+      await handleCliLine(sessionB, `/save ${saveBPath}`, writer());
+
+      // Create session A (Rogue) with one undoable turn
+      const sessionA = createCliSession({
+        seed: 'seed-a',
+        character: defaultAdventurerSheet(),
+        characterName: 'Nyx',
+        archetype: 'rogue',
+        llm: createScriptedLlmClient([{ text: 'A wolf.' }, { text: 'Another rat.' }]),
+        catalog,
+      });
+      const sessionARef = sessionA;
+      const out = writer();
+      await handleCliLine(sessionA, '/spawn wolf 1 hostile', out);
+      expect(sessionA.orchestrator.canUndoTurn).toBe(true);
+
+      // Missing path, invalid JSON, unversioned save leave session A intact
+      await handleCliLine(sessionA, '/load', out);
+      expect(out.text()).toContain('Usage: /load <path>');
+      await handleCliLine(sessionA, `/load ${join(dir, 'missing.json')}`, out);
+      await handleCliLine(sessionA, `/load ${badJsonPath}`, out);
+      await handleCliLine(sessionA, `/load ${unversionedPath}`, out);
+      expect(sessionA.seed).toBe('seed-a');
+      expect(sessionA.characterName).toBe('Nyx');
+      expect(sessionA.archetype).toBe('rogue');
+      expect(sessionA.orchestrator.canUndoTurn).toBe(true);
+
+      // Valid /load replaces session A atomically
+      const loadOut = writer();
+      await handleCliLine(sessionA, `/load ${saveBPath}`, loadOut);
+      expect(sessionA).toBe(sessionARef);
+      expect(sessionA.seed).toBe('seed-b');
+      expect(sessionA.characterName).toBe('Kael');
+      expect(sessionA.backstory).toBe('Storm-touched.');
+      expect(sessionA.archetype).toBe('sorcerer');
+      expect(sessionA.orchestrator.canUndoTurn).toBe(false);
+      expect(sessionA.orchestrator.canRedoTurn).toBe(false);
+
+      // /log, /status, /sheet reflect loaded session
+      const logOut = writer();
+      const statusOut = writer();
+      const sheetOut = writer();
+      await handleCliLine(sessionA, '/log', logOut);
+      await handleCliLine(sessionA, '/status', statusOut);
+      await handleCliLine(sessionA, '/sheet', sheetOut);
+      expect(logOut.text()).toContain('#0 resolved spawn rat');
+      expect(statusOut.text()).toContain('Kael (hero)');
+      expect(statusOut.text()).toContain('Rat (rat_1)');
+      expect(sheetOut.text()).toContain('Level 1 Sorcerer');
+
+      // New undoable turn stops at fresh load boundary
+      await handleCliLine(sessionA, '/spawn rat 1 hostile', out);
+      expect(sessionA.orchestrator.canUndoTurn).toBe(true);
+      await handleCliLine(sessionA, '/undo', out);
+      expect(sessionA.orchestrator.canUndoTurn).toBe(false);
+      expect(sessionA.orchestrator.canRedoTurn).toBe(true);
+      await handleCliLine(sessionA, '/redo', out);
+      expect(sessionA.orchestrator.engine.state.entities['rat_2']).toBeTruthy();
+
+      // Save again preserves new seed and metadata
+      const saveB2Path = join(dir, 'save-b2.json');
+      await handleCliLine(sessionA, `/save ${saveB2Path}`, out);
+      const resaved = JSON.parse(readFileSync(saveB2Path, 'utf8')) as {
+        characterName: string;
+        archetype: string;
+        snapshot: { seed: string; logs: unknown[] };
+      };
+      expect(resaved.characterName).toBe('Kael');
+      expect(resaved.archetype).toBe('sorcerer');
+      expect(resaved.snapshot.seed).toBe('seed-b');
+      expect(resaved.snapshot.logs).toHaveLength(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

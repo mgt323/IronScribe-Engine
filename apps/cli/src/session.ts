@@ -19,7 +19,15 @@ import { z } from 'zod';
 
 import { ARCHETYPES, type Archetype } from './archetypes.js';
 import { formatCharacterSheet, formatSceneStatus } from './setup.js';
-import { HELP, parseAct, parseRest, parseSpawn, printLog, saveSession } from './storage.js';
+import {
+  HELP,
+  loadSessionJson,
+  parseAct,
+  parseRest,
+  parseSpawn,
+  printLog,
+  saveSession,
+} from './storage.js';
 
 export interface LineWriter {
   write(text: string): void;
@@ -34,6 +42,40 @@ export interface CliSession {
   readonly catalog: Catalog;
   readonly system: RuleSystem;
   readonly orchestrator: Orchestrator;
+}
+
+const sessionStates = new WeakMap<CliSession, { current: CliSession; readonly llm: LlmClient }>();
+
+function wrapSession(initial: CliSession, llm: LlmClient): CliSession {
+  const holder = { current: initial, llm };
+  const session: CliSession = {
+    get seed() {
+      return holder.current.seed;
+    },
+    get actorId() {
+      return holder.current.actorId;
+    },
+    get characterName() {
+      return holder.current.characterName;
+    },
+    get backstory() {
+      return holder.current.backstory;
+    },
+    get archetype() {
+      return holder.current.archetype;
+    },
+    get catalog() {
+      return holder.current.catalog;
+    },
+    get system() {
+      return holder.current.system;
+    },
+    get orchestrator() {
+      return holder.current.orchestrator;
+    },
+  };
+  sessionStates.set(session, holder);
+  return session;
 }
 
 export function createCliSession(options: {
@@ -57,21 +99,24 @@ export function createCliSession(options: {
       entity: characterToEntity(options.character, 'hero', { name: options.characterName }),
     },
   ]);
-  return {
-    seed: options.seed,
-    actorId: 'hero',
-    characterName: options.characterName,
-    backstory: options.backstory ?? null,
-    archetype: options.archetype ?? 'rogue',
-    catalog: options.catalog,
-    system,
-    orchestrator: createOrchestrator({
-      engine,
-      system,
-      llm: options.llm,
+  return wrapSession(
+    {
+      seed: options.seed,
       actorId: 'hero',
-    }),
-  };
+      characterName: options.characterName,
+      backstory: options.backstory ?? null,
+      archetype: options.archetype ?? 'rogue',
+      catalog: options.catalog,
+      system,
+      orchestrator: createOrchestrator({
+        engine,
+        system,
+        llm: options.llm,
+        actorId: 'hero',
+      }),
+    },
+    options.llm,
+  );
 }
 
 const CliSaveEnvelope = z.object({
@@ -85,8 +130,7 @@ const SnapshotSeedEnvelope = z.object({
   seed: z.union([z.string(), z.number()]),
 });
 
-/** Reconstructs a CLI session from a parsed save file without respawning the hero. */
-export function hydrateCliSession(options: {
+function hydrateSessionRecord(options: {
   snapshot: unknown;
   llm: LlmClient;
   catalog: Catalog;
@@ -116,6 +160,15 @@ export function hydrateCliSession(options: {
     system,
     orchestrator,
   };
+}
+
+/** Reconstructs a CLI session from a parsed save file without respawning the hero. */
+export function hydrateCliSession(options: {
+  snapshot: unknown;
+  llm: LlmClient;
+  catalog: Catalog;
+}): CliSession {
+  return wrapSession(hydrateSessionRecord(options), options.llm);
 }
 
 function messageOf(error: unknown): string {
@@ -259,6 +312,20 @@ export async function handleCliLine(
         saveSession(session, rest);
         writer.write(`Saved ${rest}\n`);
         return false;
+      case '/load': {
+        if (!rest) throw new Error('Usage: /load <path>');
+        const holder = sessionStates.get(session);
+        if (!holder) throw new Error('Session does not support /load');
+        const loaded = hydrateSessionRecord({
+          snapshot: loadSessionJson(rest),
+          llm: holder.llm,
+          catalog: session.catalog,
+        });
+        holder.current = loaded;
+        writer.write(`Loaded ${rest}\n`);
+        printStatus(session, writer);
+        return false;
+      }
       case '/help':
         writer.write(HELP);
         return false;
