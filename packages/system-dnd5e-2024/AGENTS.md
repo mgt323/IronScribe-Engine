@@ -125,7 +125,8 @@ catalog, allowlist?)`. Spent slots are `entity.system.spellSlotsUsed` (`{ "1": 1
 Theater of the mind: melee counts as within 5 feet and ranged does not, so
 Prone and the paralyzed/unconscious critical-hit rule need no grid. Conditional
 defenses stay notes and do not change damage. Monster initiative has no bonus
-beyond Dexterity. Class features are not actions yet (Innate Sorcery and similar are deferred).
+beyond Dexterity. Sneak Attack (Rogue) and Innate Sorcery (Sorcerer) are
+wired; other class features stay deferred.
 
 ## Data
 
