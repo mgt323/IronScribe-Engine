@@ -31,6 +31,14 @@ export {
   rollEffects,
   type ConditionState,
 } from './rules/conditions.js';
+export {
+  EffectExpiry,
+  TimedEffect,
+  concentratingEffect,
+  effectsOn,
+  hasEffect,
+  readEffects,
+} from './rules/effects.js';
 export { readCreature, type Creature } from './rules/creature.js';
 export { applyDefenses, rollMonsterDamage, rollWeaponDamage } from './rules/damage.js';
 export { DEFAULT_MONSTER_VARIANTS } from './catalog/overrides.js';
