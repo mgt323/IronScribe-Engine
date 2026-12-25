@@ -1,9 +1,9 @@
-import { createEngine, createInitialState } from '@iron-scribe/engine-core';
+import { createEngine, createInitialState, EngineError } from '@iron-scribe/engine-core';
 import { createFakeSystem, makeEntity } from '@iron-scribe/engine-core/testing';
-import { createScriptedLlmClient } from '@iron-scribe/llm';
+import { createScriptedLlmClient, type LlmClient } from '@iron-scribe/llm';
 import { describe, expect, it } from 'vitest';
 
-import { createOrchestrator, type SessionSnapshot } from './index.js';
+import { createOrchestrator, hydrateOrchestrator, type SessionSnapshot } from './index.js';
 
 describe('session snapshot export', () => {
   it('exports exact versioned snapshot keys, original seed type, and active commits without secrets or internal state', async () => {
@@ -67,5 +67,188 @@ describe('session snapshot export', () => {
     expect(parsed).not.toHaveProperty('headers');
     expect(parsed).not.toHaveProperty('apiKey');
     expect(parsed).not.toHaveProperty('env');
+  });
+});
+
+describe('hydrateOrchestrator', () => {
+  it('replays commits through JSON round-trip with identical state, RNG, logs, target, and next roll', async () => {
+    const system = createFakeSystem();
+    const seed = 'hydrate-1';
+    const engine = createEngine({ system, initialState: createInitialState({ seed }) });
+    engine.commit('hero', [{ type: 'entity.spawned', entity: makeEntity('hero') }]);
+    const llm = createScriptedLlmClient([{ text: 'A rat.' }, { text: 'Poked.' }]);
+    const orchestrator = createOrchestrator({ engine, system, llm, actorId: 'hero' });
+
+    await orchestrator.runSpawn({ query: 'rat', count: 1, attitude: 'hostile' });
+    await orchestrator.runAction({ actorId: 'hero', actionAlias: 'A1', targetAlias: 'T1' });
+
+    const serialized = JSON.stringify(orchestrator.exportSession(seed));
+    const parsed: unknown = JSON.parse(serialized);
+
+    let llmCalls = 0;
+    const countingLlm: LlmClient = {
+      generateObject: () => {
+        llmCalls += 1;
+        return Promise.reject(new Error('unexpected LLM call'));
+      },
+      generateText: () => {
+        llmCalls += 1;
+        return Promise.reject(new Error('unexpected LLM call'));
+      },
+      async *streamText() {
+        llmCalls += 1;
+        await Promise.resolve();
+        yield* [];
+      },
+    };
+
+    const hydrated = hydrateOrchestrator({ system, llm: countingLlm, snapshot: parsed });
+    expect(llmCalls).toBe(0);
+    expect(hydrated.actorId).toBe('hero');
+    expect(hydrated.engine.commits).toEqual(engine.commits);
+    expect(hydrated.engine.state).toEqual(engine.state);
+    expect(hydrated.engine.state.rng).toEqual(engine.state.rng);
+    expect(hydrated.logs).toEqual(orchestrator.logs);
+    expect(hydrated.exportSession(seed).lastTargetId).toBe('rat_1');
+    expect(hydrated.pendingClarification).toBeNull();
+    expect(hydrated.canUndoTurn).toBe(false);
+    expect(hydrated.canRedoTurn).toBe(false);
+
+    // Next seeded roll on both engines must be identical.
+    const nextOriginal = engine.perform({ actorId: 'hero', actionAlias: 'A1', targetAlias: 'T1' });
+    const nextHydrated = hydrated.engine.perform({
+      actorId: 'hero',
+      actionAlias: 'A1',
+      targetAlias: 'T1',
+    });
+    expect(nextHydrated.facts).toEqual(nextOriginal.facts);
+    expect(hydrated.engine.state).toEqual(engine.state);
+    expect(hydrated.engine.state.rng).toEqual(engine.state.rng);
+  });
+
+  it('starts a fresh undo boundary and continues log indices on new turns', async () => {
+    const system = createFakeSystem();
+    const seed = 'hydrate-undo';
+    const engine = createEngine({ system, initialState: createInitialState({ seed }) });
+    engine.commit('hero', [{ type: 'entity.spawned', entity: makeEntity('hero') }]);
+    const origLlm = createScriptedLlmClient([{ text: 'A rat.' }]);
+    const orig = createOrchestrator({ engine, system, llm: origLlm, actorId: 'hero' });
+    await orig.runSpawn({ query: 'rat', count: 1, attitude: 'hostile' });
+
+    const hydrated = hydrateOrchestrator({
+      system,
+      llm: createScriptedLlmClient([{ text: 'Poked.' }]),
+      snapshot: JSON.parse(JSON.stringify(orig.exportSession(seed))) as unknown,
+    });
+    expect(hydrated.canUndoTurn).toBe(false);
+    expect(hydrated.canRedoTurn).toBe(false);
+    expect(() => hydrated.undoTurn()).toThrow(EngineError);
+
+    const turn = await hydrated.runAction({
+      actorId: 'hero',
+      actionAlias: 'A1',
+      targetAlias: 'T1',
+    });
+    expect(turn.logEntry.turnIndex).toBe(1);
+    expect(hydrated.canUndoTurn).toBe(true);
+    hydrated.undoTurn();
+    expect(hydrated.canUndoTurn).toBe(false);
+    expect(hydrated.canRedoTurn).toBe(true);
+    hydrated.redoTurn();
+    expect(hydrated.canUndoTurn).toBe(true);
+    expect(hydrated.canRedoTurn).toBe(false);
+  });
+
+  it('rejects missing or unsupported snapshot versions before envelope parsing', () => {
+    const system = createFakeSystem();
+    const llm = createScriptedLlmClient([]);
+    for (const bad of [null, 'bad', {}, { version: 2 }, { version: '1' }]) {
+      expect(() => hydrateOrchestrator({ system, llm, snapshot: bad })).toThrow(
+        'Unsupported snapshot version',
+      );
+    }
+  });
+
+  it('rejects invalid envelopes, missing actors, and failed menu sanity checks', () => {
+    const baseSystem = createFakeSystem();
+    const llm = createScriptedLlmClient([]);
+    expect(() =>
+      hydrateOrchestrator({
+        system: baseSystem,
+        llm,
+        snapshot: { version: 1, seed: 's', actorId: 'hero' },
+      }),
+    ).toThrow();
+
+    expect(() =>
+      hydrateOrchestrator({
+        system: baseSystem,
+        llm,
+        snapshot: {
+          version: 1,
+          seed: 's',
+          actorId: 'missing_hero',
+          commits: [],
+          logs: [],
+          lastTargetId: null,
+        },
+      }),
+    ).toThrow(EngineError);
+
+    const engine = createEngine({
+      system: baseSystem,
+      initialState: createInitialState({ seed: 's' }),
+    });
+    engine.commit('hero', [{ type: 'entity.spawned', entity: makeEntity('hero') }]);
+    const brokenSystem = {
+      ...baseSystem,
+      availableActions() {
+        throw new Error('corrupt entity system');
+      },
+    };
+    expect(() =>
+      hydrateOrchestrator({
+        system: brokenSystem,
+        llm,
+        snapshot: {
+          version: 1,
+          seed: 's',
+          actorId: 'hero',
+          commits: [...engine.commits],
+          logs: [],
+          lastTargetId: null,
+        },
+      }),
+    ).toThrow('corrupt entity system');
+  });
+
+  it('clears a stale lastTargetId and does not let display logs alter replayed state', async () => {
+    const system = createFakeSystem();
+    const seed = 'hydrate-stale';
+    const engine = createEngine({ system, initialState: createInitialState({ seed }) });
+    engine.commit('hero', [{ type: 'entity.spawned', entity: makeEntity('hero') }]);
+    const orig = createOrchestrator({
+      engine,
+      system,
+      llm: createScriptedLlmClient([{ text: 'A rat.' }]),
+      actorId: 'hero',
+    });
+    await orig.runSpawn({ query: 'rat', count: 1, attitude: 'hostile' });
+
+    const snap = orig.exportSession(seed);
+    const tampered = {
+      ...snap,
+      lastTargetId: 'ghost_rat',
+      logs: [{ ...snap.logs[0], narration: 'tampered display text' }],
+    };
+    const hydrated = hydrateOrchestrator({
+      system,
+      llm: createScriptedLlmClient([]),
+      snapshot: tampered,
+    });
+    expect(hydrated.exportSession(seed).lastTargetId).toBeNull();
+    expect(hydrated.engine.state).toEqual(engine.state);
+    expect(hydrated.engine.state.rng).toEqual(engine.state.rng);
+    expect(hydrated.logs[0]?.narration).toBe('tampered display text');
   });
 });

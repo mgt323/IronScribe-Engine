@@ -25,10 +25,11 @@ export function createHistory(options: {
   llm: LlmClient;
   actorId: EntityId;
   memory?: { lastTargetId: EntityId | null };
+  initialLogs?: readonly TurnLogEntry[];
 }) {
   const { engine, llm, actorId } = options;
   const memory = options.memory ?? { lastTargetId: null };
-  let logs: TurnLogEntry[] = [];
+  let logs: TurnLogEntry[] = [...(options.initialLogs ?? [])];
   let undoStack: HistoryEntry[] = [];
   let redoStack: HistoryEntry[] = [];
 

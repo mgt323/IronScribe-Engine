@@ -1,3 +1,4 @@
+export { hydrateOrchestrator } from './hydration.js';
 export { narrateFacts } from './narrate.js';
 export { createOrchestrator } from './orchestrator.js';
 export {

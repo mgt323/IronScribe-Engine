@@ -6,17 +6,39 @@ import { answerOf, draftOf, performed, spawnDirect, type Applied } from './helpe
 import { createHistory } from './history.js';
 import { spawnFrom, type PendingSpawn } from './spawn-turn.js';
 import { actionFrom, checkFrom, readIntent } from './steps.js';
-import type { Orchestrator, RunTurnOptions, TurnResult, TurnStatus } from './types.js';
+import type {
+  Orchestrator,
+  RunTurnOptions,
+  TurnLogEntry,
+  TurnResult,
+  TurnStatus,
+} from './types.js';
 
 export function createOrchestrator(options: {
   engine: Engine;
   system: RuleSystem;
   llm: LlmClient;
   actorId: EntityId;
+  initial?: {
+    readonly logs?: readonly TurnLogEntry[];
+    readonly lastTargetId?: EntityId | null;
+  };
 }): Orchestrator {
-  const { engine, system, llm, actorId } = options;
-  const ctx = { engine, system, llm, actorId, memory: { lastTargetId: null as string | null } };
-  const history = createHistory({ engine, llm, actorId, memory: ctx.memory });
+  const { engine, system, llm, actorId, initial } = options;
+  const ctx = {
+    engine,
+    system,
+    llm,
+    actorId,
+    memory: { lastTargetId: initial?.lastTargetId ?? null },
+  };
+  const history = createHistory({
+    engine,
+    llm,
+    actorId,
+    memory: ctx.memory,
+    ...(initial?.logs ? { initialLogs: initial.logs } : {}),
+  });
   /** An ambiguous slot waits here so the answer keeps the rest of the turn. */
   let pending: PendingSpawn | null = null;
 
