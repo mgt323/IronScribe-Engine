@@ -25,9 +25,9 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
   `addSpellcastingMod`; spell `save` is `{ ability, onSuccess: 'half' | 'none' }`
 - `Character` lives in `entity.system.character` (level, abilities, save and skill
   proficiencies, weapon proficiencies, carried weapon ids, armor id or null,
-  shield, `hpMax`, optional `rogueLevel`). `characterToEntity` / `readCharacter`.
-  The sheet stores no class label. Sneak Attack is the Rogue feature that is
-  wired; other class features stay deferred
+  shield, `hpMax`, optional `rogueLevel`, optional `sorcererLevel`). `characterToEntity` / `readCharacter`.
+  The sheet stores no class label. Sneak Attack (Rogue) and Innate Sorcery (Sorcerer) are wired;
+  other class features stay deferred
 - `readCreature(entity, catalog)` is the shared view: mods, AC, saves, skills,
   initiative (Dexterity modifier only), defenses, condition immunities
 - Menu: `weapon:<id>` for each carried weapon, then character spells (below); `monster:<actionId>` for each
@@ -207,8 +207,48 @@ beyond Dexterity. Class features are not actions yet (Innate Sorcery and similar
   that cannot act → `advanceTurn`. Otherwise rebuild the menu and return
   `null` while any action cost is not `endTurn`; if End Turn is the only
   legal move, advance automatically. `createDnd5eSystem` passes the catalog
-- Follow-up for 8C (`menu.ts`): `hasHeal` is currently derived from
-  `menuSpells` (filtered by `turnSpellSlotUsed`, not `turnBonusUsed`). Once
-  non-slot Bonus Actions such as Innate Sorcery exist, filter `spells` by
-  `remainingThisTurn` before computing `hasHeal` so a spent Bonus Action
-  cannot unlock downed-ally targets for a Bonus Action heal
+- Follow-up for 8C (`menu.ts`): resolved in 8C.07 — active character menus
+  filter `spells` by `spellCost` and `remainingThisTurn` before computing
+  `hasHeal` and building targets
+
+## Timed effects, turn boundaries & Concentration (8C)
+
+- Registry (`effects.ts`): `state.system.effects` holds strictly validated
+  `TimedEffect[]` (`EffectExpiry`, `TimedEffect`, `readEffects`, `effectsOn`,
+  `hasEffect`, `concentratingEffect` exported from `src/index.ts`; writers stay
+  internal). IDs are deterministic `eff:<kind>:<sourceId>:<n>` filling gaps.
+  Kinds: `innate-sorcery`, `dodge`, `bless`.
+- One Concentration effect per source: `addEffect` replaces an existing owned
+  Concentration entry and emits a `concentration` fact; `dropConcentration`
+  removes the entire owned entry.
+- Turn lifecycle (`combat.ts`): `advanceTurn` ticks outgoing `endOfTurn`,
+  runs `hydraTurnEnd` (even for the final actor), and ticks incoming
+  `startOfTurn` when present, not `gone`, and not `isDead` (dying 0-HP actors
+  still tick). `advanceRound` wraps to index 0 and ticks that actor's
+  `startOfTurn`. `endEncounter` (and `death-save-roll.ts` solo recovery)
+  clears `clearsOnEncounterEnd` effects only; minute buffs persist across combat.
+- Roll support (`attack.ts`, `checks.ts`, `effects.ts`): optional
+  `extraBonus` on `AttackInput` and `D20TestInput`; `rollBlessBonus` draws one
+  `1d4` (no stacking) before the d20 on attacks, saves, and death saves (not
+  checks, damage, initiative, DCs, or auto-failing saves).
+- Concentration (`deal-damage.ts`): required final `rng: Rng` parameter. After
+  positive damage, 0 HP / dead / Incapacitated clears owned Concentration and
+  flagged effects without rolling; otherwise a concentrating defender rolls CON
+  save vs `Math.max(10, Math.floor(total / 2))` with Bless `extraBonus`.
+  `exhaustionOutcome(entity, level, immunities, state?)` clears owned
+  Concentration and Dodge on Exhaustion 6 when `state` is provided.
+- Dodge (`menu.ts`, `resolve-action.ts`, `resolve-attack.ts`, `resolve-save.ts`,
+  `procedures.ts`): `combat:dodge` is offered on-turn as a targetless Action
+  before End Turn. Grants self Dodge (1 round, `startOfTurn`, non-Concentration,
+  all three cleanup flags true): attackers have Disadvantage and defender has
+  Advantage on DEX saves while not incapacitated.
+- Innate Sorcery (`features.ts`, `usage.ts`, `spells.ts`): `FEATURE_SPECS` is
+  exported from `src/index.ts` (`feature:innate-sorcery`: 2 uses, long rest).
+  `usesLeft` / `useFeatureEvents` track uses in `entity.system.usage.counts`.
+  Bonus Action, 10 rounds, `startOfTurn`, non-Concentration, clears on rest
+  only. Grants +1 spell save DC and Advantage on spell attacks.
+- Bless (`spell-data.ts`, `menu.ts`, `spells.ts`): `EFFECT_SPELLS` contains
+  `'bless'`. Targets 1–3 distinct standing engaged allies and self (appended
+  last via `includeSelf` only when Bless is usable; excluded from `standing`
+  and targeted heals). Concentration, 10 rounds, `startOfTurn` on caster, clears
+  on rest only. Menu order: weapons → spells → features → Dodge → End Turn.
