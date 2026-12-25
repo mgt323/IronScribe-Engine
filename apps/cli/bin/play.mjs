@@ -133,15 +133,23 @@ async function adapterFor(options) {
 async function confirmHero(llm, catalog, archetype, hp) {
   const base = defaultSheet(archetype);
   const sheet = hp === undefined ? base : { ...base, hpMax: hp };
-  const preview = {
-    id: 'hero',
-    name: 'Adventurer',
-    templateRef: null,
-    proximity: 'engaged',
-    hp: { current: sheet.hpMax, max: sheet.hpMax },
-    system: { character: sheet },
-  };
-  stdout.write(formatCharacterSheet(preview, catalog, null, archetype));
+  const preview = createCliSession({
+    seed: 'preview',
+    character: sheet,
+    characterName: 'Adventurer',
+    archetype,
+    llm,
+    catalog,
+  });
+  stdout.write(
+    formatCharacterSheet(
+      preview.orchestrator.engine.state,
+      preview.actorId,
+      catalog,
+      null,
+      archetype,
+    ),
+  );
   const rl = createInterface({ input: stdin, output: stdout });
   try {
     const description = await rl.question(

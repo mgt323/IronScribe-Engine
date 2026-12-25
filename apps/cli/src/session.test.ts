@@ -133,10 +133,11 @@ describe('cli play', () => {
     if (!hero) throw new Error('missing hero');
     expect(hero.hp).toEqual({ current: 10, max: 10 });
     expect(readCreature(hero, catalog).ac).toBe(14);
-    const sheetText = formatCharacterSheet(hero, catalog, session.backstory);
+    const sheetText = formatCharacterSheet(engine.state, 'hero', catalog, session.backstory);
     expect(sheetText).toContain('Level 1 Rogue');
-    expect(sheetText).toContain('Hit Die d8');
+    expect(sheetText).toContain('Hit Die d8 (1/1 remaining)');
     expect(sheetText).toContain('HP 10/10');
+    expect(sheetText).toContain('Rest: short, long');
     expect(sheetText).toContain('Proficiency Bonus +2');
     expect(sheetText).toContain('DEX +5');
     expect(sheetText).toContain('INT +3');

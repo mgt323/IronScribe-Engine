@@ -127,9 +127,14 @@ export async function handleCliLine(
         printStatus(session, writer);
         return false;
       case '/sheet':
-        if (!hero) throw new Error('No character');
         writer.write(
-          formatCharacterSheet(hero, session.catalog, session.backstory, session.archetype),
+          formatCharacterSheet(
+            session.orchestrator.engine.state,
+            session.actorId,
+            session.catalog,
+            session.backstory,
+            session.archetype,
+          ),
         );
         return false;
       case '/act': {
