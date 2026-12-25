@@ -10,7 +10,11 @@ state except by calling the engine.
 
 ## Public interface
 
-- `createOrchestrator({ engine, system, llm, actorId })`
+- `createOrchestrator({ engine, system, llm, actorId, initial? })`
+- `pendingClarification: TurnClarification | null` — read-only getter returning the resumable ambiguous-spawn clarification (cleared on fresh input, direct command, `/undo`, or `/redo`; one-off direct `/spawn` or unknown-query clarifications are never pending)
+- `exportSession(seed)` — returns `SessionSnapshot` (`version: 1`, `seed`, `actorId`, `commits`, `logs`, `lastTargetId`) without raw state, RNG cursor, pending state, history stacks, or credentials
+- `hydrateOrchestrator({ system, llm, snapshot })` — checks `version === 1` before `SessionSnapshotEnvelope.parse`, replays `commits` from `createInitialState({ seed })` via `engine.restore({ commits, redo: [] })` (commit-origin invariant: all entities including `actorId` come from commits), verifies `actorId` exists (`EngineError('unknown_entity')`), runs `system.availableActions` sanity check, seeds `logs` and `lastTargetId` (clearing stale targets to `null`), and starts a fresh undo/redo boundary
+- `lastTargetId` — captured before and after each resolved step in `HistoryEntry`, resolved from the rebound request against the live menu only after `perform` succeeds, and restored on `undoTurn()`, `redoTurn()`, and both rollback `catch` blocks
 - `runTurn(input)` — intent, then spawn, check, and a decision from the menu
   rebuilt after those commits. Narration is last
 - `runSpawn`, `runAction`, `runProcedureTurn` share that undo history
