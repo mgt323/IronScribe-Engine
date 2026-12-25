@@ -51,6 +51,15 @@ export interface RunTurnOptions {
   readonly signal?: AbortSignal;
 }
 
+export interface SessionSnapshot {
+  readonly version: 1;
+  readonly seed: string | number;
+  readonly actorId: EntityId;
+  readonly commits: readonly Commit[];
+  readonly logs: readonly TurnLogEntry[];
+  readonly lastTargetId: EntityId | null;
+}
+
 export interface Orchestrator {
   readonly engine: Engine;
   readonly actorId: EntityId;
@@ -58,6 +67,7 @@ export interface Orchestrator {
   readonly pendingClarification: TurnClarification | null;
   readonly canUndoTurn: boolean;
   readonly canRedoTurn: boolean;
+  exportSession(seed: string | number): SessionSnapshot;
   runTurn(input: string, options?: RunTurnOptions): Promise<TurnResult>;
   runAction(request: ActionRequest, options?: RunTurnOptions): Promise<TurnResult>;
   runSpawn(request: SpawnRequest, options?: RunTurnOptions): Promise<TurnResult>;

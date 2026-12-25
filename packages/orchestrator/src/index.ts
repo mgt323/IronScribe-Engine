@@ -11,6 +11,7 @@ export type { ActionDecision, TurnIntent } from './schemas.js';
 export type {
   Orchestrator,
   RunTurnOptions,
+  SessionSnapshot,
   TurnClarification,
   TurnLogEntry,
   TurnResult,

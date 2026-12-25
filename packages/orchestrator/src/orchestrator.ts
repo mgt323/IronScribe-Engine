@@ -146,6 +146,16 @@ export function createOrchestrator(options: {
     get canRedoTurn() {
       return history.canRedo;
     },
+    exportSession(seed) {
+      return {
+        version: 1,
+        seed,
+        actorId,
+        commits: [...engine.commits],
+        logs: [...history.logs],
+        lastTargetId: ctx.memory.lastTargetId,
+      };
+    },
     runTurn: (input, run) => runMechanics(input, run),
     runAction: (request, run) =>
       runDirect(
