@@ -1,21 +1,21 @@
 # Status
 
-| Stage | Name                                              | Status      |
-| ----- | ------------------------------------------------- | ----------- |
-| 0     | Monorepo, lint, Vitest, AGENTS.md, CI             | Done        |
-| 1     | dice                                              | Done        |
-| 2     | engine-core                                       | Done        |
-| 3     | SRD import                                        | Done        |
-| 3b    | Full SRD import (all 25 files)                    | Done        |
-| 4     | D&D rules                                         | Done        |
-| 5     | LLM providers + eval                              | Done        |
-| 6     | CLI play                                          | Done        |
-| 7     | Encounters (7A, 7B, 7C + hardening pass done)     | Done        |
-| 8     | Core rules & action economy (8A–8D done; 8E next) | In progress |
-| 9     | Web UI                                            | Not started |
-| 10    | Campaign memory                                   | Not started |
-| 11    | Desktop shell                                     | Not started |
-| 12    | Daggerheart                                       | Not started |
+| Stage | Name                                          | Status      |
+| ----- | --------------------------------------------- | ----------- |
+| 0     | Monorepo, lint, Vitest, AGENTS.md, CI         | Done        |
+| 1     | dice                                          | Done        |
+| 2     | engine-core                                   | Done        |
+| 3     | SRD import                                    | Done        |
+| 3b    | Full SRD import (all 25 files)                | Done        |
+| 4     | D&D rules                                     | Done        |
+| 5     | LLM providers + eval                          | Done        |
+| 6     | CLI play                                      | Done        |
+| 7     | Encounters (7A, 7B, 7C + hardening pass done) | Done        |
+| 8     | Core rules & action economy (8A–8E done)      | Done        |
+| 9     | Web UI                                        | Not started |
+| 10    | Campaign memory                               | Not started |
+| 11    | Desktop shell                                 | Not started |
+| 12    | Daggerheart                                   | Not started |
 
 ## Stage 0 notes
 
@@ -437,11 +437,13 @@ Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-
     - `eval:7a -- --provider oracle`: **PASS 100%** (25/25, 0 skipped, 0 invariant violations)
     - `eval:7b -- --provider oracle`: **PASS 100%** (26/26, 0 skipped, 0 invariant violations)
     - `eval:7c -- --provider oracle`: **PASS 100%** (33/33, 0 skipped, 0 invariant violations)
-    - `eval:8 -- --provider oracle`: **PASS 100%** (20/20 across `hardening`, `action-economy`, `effects`, `rest`, `boundary`; 0 skipped, 0 invariant violations)
+    - `eval:8 -- --provider oracle`: **PASS 100%** (21/21 across `hardening`, `action-economy`, `effects`, `rest`, `boundary`; 0 skipped, 0 invariant violations)
   - Live `eval:8` (2026-12-25, `koboldcpp/gemma-4-26B-A4B-it-qat-uncensored-heretic-UDmerge-Q4_K_XXL`, `http://127.0.0.1:5001`, seed `eval8`, 3 runs, gitignored artifacts `apps/cli/eval-stage8.jsonl` / `apps/cli/eval-stage8.json`):
     - **PASS 100%** (60/60 runs, 0 skipped, 0 invariant violations, 0 schema errors, 0 repairs/turn)
-    - Behavior: `target` 100% (42/42), `action` 100% (63/63), `action-economy-midturn-restraint` 100% (3/3); soft narration probes: `outcome` 97.2% (35/36), `hurt` 88.2% (15/17), `attackers` 100% (17/17), `noMechanics` 100% (63/63), `spellShown` 100% (39/39), `innerState` 100% (63/63), `grounding` 39.7% (25/63)
+    - Behavior: `target` 100% (42/42), `action` 100% (63/63), `action-economy-midturn-restraint` 100% (3/3); soft narration probes: `outcome` 97.2% (35/36), `hurt` 88.2% (15/17), `attackers` 100% (17/17), `noMechanics` 100% (63/63), `spellShown` 100% (39/39), `innerState` 100% (63/63), `grounding` 39.7% (25/63 — false positives from missing `engaged` in `stage-8/lib/driver.mjs` snapshot, fixed below)
     - Latency: p50 3481 ms, p95 3743 ms per turn (2.83 calls/turn, 2225 tokens/turn)
+  - Live `eval:8` single-run follow-up after adding `engaged` to snapshot, `restraint` to report, and `effects-bless-concentration-save` (2026-12-25, same model, seed `eval8`, 1 run, gitignored artifacts `apps/cli/eval-stage8-check.jsonl` / `apps/cli/eval-stage8-check.json`):
+    - **PASS 100%** (21/21 runs, 0 skipped, 0 invariant violations, 0 schema errors, 0 repairs/turn); behavior: `restraint` 100% (1/1), `action` 100% (21/21), `target` 100% (14/14); soft narration: `grounding` 100% (21/21), `attackers` 100% (9/9), `noMechanics` 100% (21/21), `spellShown` 100% (13/13), `innerState` 100% (21/21), `outcome` 91.7% (11/12), `hurt` 77.8% (7/9); latency p50 3602 ms, p95 3851 ms (2.83 calls/turn, 2235 tokens/turn)
   - Live `eval:7c` regression check (2026-12-25, same model `koboldcpp/gemma-4-26B-A4B-it-qat-uncensored-heretic-UDmerge-Q4_K_XXL`, seed `eval7c`, 3 runs, gitignored artifacts `apps/cli/eval-stage7c-8e.jsonl` / `apps/cli/eval-stage7c-8e.json`):
     - **PASS 100%** (95/95 counted, 4 skipped: `narr-unspawned-creature-ignored` ×3 and `hide-spotted-by-passive-perception` ×1; 0 invariant violations, 0 schema errors, 0.02 repairs/turn)
     - Comparison vs post-audit baseline (same model): `spawn kinds/counts` 100% (15/15) vs 100%; `spawn attitude` 100% (18/18) vs 100%; `engaged vs nearby` 100% (6/6) vs 100%; restraint (`does not spawn / act`) 83.3% (15/18) vs 83.3% (15/18); `Hide as a Stealth check` 100% (20/20) vs 100%; `target` 100% (24/24) vs 100%. Soft narration: `grounding` 90.3% (204/226) vs 100%, `outcome` 64.9% (85/131) vs 60.4%, `hurt` 90.5% (124/137) vs 88.5%, `attackers` 99.3% (136/137) vs 100%, `nearbyAbsent` 63.3% (38/60) vs 66.7%, `hideTruth` 92% (46/50) vs 88.5%, `hideShown` 100% (22/22) vs 100%. Latency: p50 3083 ms, p95 3829 ms vs 2.9 s / 3.5 s
