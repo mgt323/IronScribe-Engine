@@ -393,7 +393,7 @@ Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-
 - `Character.sorcererLevel` (default 0), `FEATURE_SPECS`, `usesLeft` / `useFeatureEvents`, Innate Sorcery (`feature:innate-sorcery`, Bonus Action, 2 uses, 10 rounds, +1 save DC and spell-attack Advantage), and Bless (`EFFECT_SPELLS`, 1–3 distinct standing engaged allies including self, Concentration, 10 rounds)
 - CLI: `defaultSorcererSheet()` enables `sorcererLevel: 1` with multi-step `/undo` and `/redo` verified in `apps/cli/src/sorcerer.test.ts`. Stage 7B (`apps/cli/eval/stage-7b/lib/driver.mjs`) pins `legacySingleActionSorcererSheet()` (`sorcererLevel: 0`) to keep its frozen round-per-action audit assumption
 - Verification for this 8C run (oracle only; no live-model eval):
-  - `pnpm check`: **PASS** — 63 test files, 561 tests (includes solo-recovery cleanup, Multiattack Concentration drop, and `stage8c-replay.test.ts` undo/redo + RNG-replay coverage)
+  - `pnpm check`: **PASS** — 63 test files, 562 tests (includes solo-recovery cleanup, Multiattack Concentration drop, and `stage8c-replay.test.ts` undo/redo + RNG-replay coverage)
   - `pnpm --filter @iron-scribe/cli build`: **PASS**
   - `eval:7a -- --provider oracle`: **PASS 100%** (25/25 counted, 0 skipped, 0 invariant violations)
   - `eval:7b -- --provider oracle`: **PASS 100%** (26/26 counted, 0 skipped, 0 invariant violations)

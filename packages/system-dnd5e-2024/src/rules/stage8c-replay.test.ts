@@ -173,6 +173,32 @@ describe('Stage 8C undo/redo and seeded RNG replay', () => {
     expect(hasEffect(afterDodge, 'hero', 'dodge')).toBe(true);
   });
 
+  it('replays and undoes/redoes Dodge expiry at the next startOfTurn', () => {
+    const initial = fight('8c-replay-dodge-expiry', [sorc(), ogre()]);
+    const engine = createEngine({ system, initialState: initial });
+
+    const afterDodge = checkStep(initial, engine, structuredClone(engine.state), () => {
+      perform(engine, 'hero', 'combat:dodge');
+    });
+    expect(hasEffect(afterDodge, 'hero', 'dodge')).toBe(true);
+
+    const afterHeroTurn = checkStep(initial, engine, afterDodge, () => {
+      engine.runProcedure('t', { kind: 'advanceTurn' });
+    });
+    expect(hasEffect(afterHeroTurn, 'hero', 'dodge')).toBe(true);
+
+    const afterOgreTurn = checkStep(initial, engine, afterHeroTurn, () => {
+      engine.runProcedure('t', { kind: 'advanceTurn' });
+    });
+    expect(hasEffect(afterOgreTurn, 'hero', 'dodge')).toBe(true);
+
+    const afterNextStart = checkStep(initial, engine, afterOgreTurn, () => {
+      engine.runProcedure('t', { kind: 'advanceRound' });
+    });
+    expect(hasEffect(afterNextStart, 'hero', 'dodge')).toBe(false);
+    expect(readEffects(afterNextStart)).toEqual([]);
+  });
+
   it('replays and undoes/redoes Bless cast and recast replacement', () => {
     const ally = characterToEntity(sampleCharacter({ hpMax: 20 }), 'ally', { name: 'Ally' });
     const initial = fight('8c-replay-bless', [cleric(), ally, ogre()]);
