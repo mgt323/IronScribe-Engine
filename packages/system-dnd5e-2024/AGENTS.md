@@ -25,7 +25,8 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
   `addSpellcastingMod`; spell `save` is `{ ability, onSuccess: 'half' | 'none' }`
 - `Character` lives in `entity.system.character` (level, abilities, save and skill
   proficiencies, weapon proficiencies, carried weapon ids, armor id or null,
-  shield, `hpMax`, optional `rogueLevel`, optional `sorcererLevel`). `characterToEntity` / `readCharacter`.
+  shield, `hpMax`, `hitDie` (`6 | 8 | 10 | 12`, default `8`), optional `rogueLevel`,
+  optional `sorcererLevel`). `characterToEntity` / `readCharacter`.
   The sheet stores no class label. Sneak Attack (Rogue) and Innate Sorcery (Sorcerer) are wired;
   other class features stay deferred
 - `readCreature(entity, catalog)` is the shared view: mods, AC, saves, skills,
@@ -43,9 +44,10 @@ conditions, damageTypes, abilityScores, skills }`, each a `CatalogSection`
   text (`attack`, `damage`, `hp`, `use`, `save`, `spell`). Death rules: see Dying below
 - `runProcedure`: `check` `{ actorId, ability, skill|null, dc }`, `save`
   `{ actorId, ability, dc }`, `initiative` `{ surprised }`, `search`
-  `{ kind: 'search', actorId }`. Payloads are Zod-checked. Initiative writes
+  `{ kind: 'search', actorId }`, `shortRest` `{ actorId, hitDiceToSpend }`,
+  `longRest` `{ actorId }`. Payloads are Zod-checked. Initiative writes
   `state.system.encounter`. Search is a Wisdom (Perception) check against a
-  hidden creature's stored Stealth total
+  hidden creature's stored Stealth total. Rest procedures: see 8D below
 - `checkCatalog` lists abilities and skill ids. `resolveCheckDc(state, context)`
   returns `SRD_TYPICAL_DC` when `context.difficulty` is set: Very Easy 5, Easy 10,
   Medium 15, Hard 20, Very Hard 25, Nearly Impossible 30. Otherwise it returns
@@ -89,7 +91,7 @@ suspended | dead`; dead keeps the encounter but nothing runs. `playerTurnProcedu
 - Spells (7B.2): `Character` has optional `spellcastingAbility`, `cantrips`, `preparedSpells`,
   `spellSlots` (totals by level; defaults mean "casts nothing"). `validateCharacterSpells(sheet,
 catalog, allowlist?)`. Spent slots are `entity.system.spellSlotsUsed` (`{ "1": 1 }`), written
-  only by the cast's events. A spell is on the menu only if the rules can resolve it (heal, or an
+  by the cast's events and cleared to `{}` by Long Rest. A spell is on the menu only if the rules can resolve it (heal, or an
   effect with damage; `mechanics: 'text-only'` is never offered, e.g. Mage Hand) and, above level 0,
   a slot of its level is left. No upcasting: a spell uses its own level's slot. Attack spells use
   prof + casting mod and cantrip dice by character level; save spells use DC 8 + prof + casting
@@ -104,7 +106,8 @@ catalog, allowlist?)`. Spent slots are `entity.system.spellSlotsUsed` (`{ "1": 1
   failed save (Grappled, Restrained) are not applied yet. `entity.system.usage`
   (`{ expended, counts }`, `usage.ts`) records limited actions: recharge and per-rest actions become
   expended after one use, per-day actions count uses. Recharge rolls are implemented in 7B.3
-  (`runRecharge`, rolled at the start of the NPC's turn). Monster Spellcasting is not on the menu yet
+  (`runRecharge`, rolled at the start of the NPC's turn). `resetUsageEvents` clears only the
+  keys due on the requested rest (8D). Monster Spellcasting is not on the menu yet
 - Hide (7C.3, SRD 5.2.1): a Stealth check is Hide at DC 15 before combat, or
   during combat when `entity.system.canHide` is true or `unawareOf` is a
   non-empty list of ids. Cover and heavy obscurement stay deferred; `canHide`
@@ -253,3 +256,30 @@ wired; other class features stay deferred.
   last via `includeSelf` only when Bless is usable; excluded from `standing`
   and targeted heals). Concentration, 10 rounds, `startOfTurn` on caster, clears
   on rest only. Menu order: weapons → spells → features → Dodge → End Turn.
+
+## Short Rest, Long Rest & resource recovery (8D)
+
+- Readers (exported, not on `RuleSystem`): `readHitDiceUsed(entity)` validates
+  `entity.system.hitDiceUsed` as an integer `0..character.level` (absent = 0);
+  `hitDiceRemaining` is level minus used; `dndCanRest(state, actorId)` returns
+  `{ canShortRest, canLongRest }`. Both flags are true only when
+  `readEncounter` is null, the actor exists and is a character, and the actor
+  is neither dead nor dying. Missing ids return false. HP, unused dice,
+  Incapacitated, and nearby enemies do not gate rest.
+- Guards: invalid payloads throw `unknown_alias` / `Invalid procedure`. A
+  refused rest throws `invalid_combat_state` / `Cannot rest right now`. Short
+  Rest rejects `hitDiceToSpend` above remaining with
+  `Not enough Hit Dice remaining` before any roll.
+- Short Rest (`runShortRest`): each spent die rolls `1d<hitDie>` + CON mod,
+  floored at 1; the sum is capped at missing HP and applied once through
+  `healEvents` (positive healing wakes a stable 0 HP hero). A zero-die rest
+  still emits a `rest` fact and cleanup, with no `hp` fact and no RNG draw.
+- Long Rest (`runLongRest`): heal missing HP, set `hitDiceUsed` to 0 when any
+  were spent, clear `spellSlotsUsed` when it has keys, reduce Exhaustion by 1
+  after healing (re-read the actor so `unconscious` removal is not overwritten),
+  and always emit a `rest` fact. No RNG, clock, or cooldown.
+- Cadence (`resetUsageEvents`): Short Rest drops known `perRest` ids and short
+  feature counts; Long Rest also drops `perDay` and long feature counts,
+  including short features. Recharge ids, unknown keys, and retained order stay.
+  `clearsOnRest` effects expire; Hide (`invisible`, `hiddenStealthDc`) does not.
+  Cleanup runs even when nothing else changes. One rest is one engine commit.

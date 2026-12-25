@@ -11,7 +11,7 @@
 | 5     | LLM providers + eval                              | Done        |
 | 6     | CLI play                                          | Done        |
 | 7     | Encounters (7A, 7B, 7C + hardening pass done)     | Done        |
-| 8     | Core rules & action economy (8A–8C done; 8D next) | In progress |
+| 8     | Core rules & action economy (8A–8D done; 8E next) | In progress |
 | 9     | Web UI                                            | Not started |
 | 10    | Campaign memory                                   | Not started |
 | 11    | Desktop shell                                     | Not started |
@@ -399,3 +399,19 @@ Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-
   - `eval:7b -- --provider oracle`: **PASS 100%** (26/26 counted, 0 skipped, 0 invariant violations)
   - `eval:7c -- --provider oracle`: **PASS 100%** (33/33 counted, 0 skipped, 0 invariant violations)
 - Still open after 8C: rests & Hit Dice (8D), UI boundary / `lastTargetId` undo sync (8E), deferred P1-7 mechanics, cover/obscurement
+
+## Stage 8D notes (Short Rest, Long Rest & resource recovery)
+
+Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-ui-boundary.md). **8A–8D done, 8E next. Stage 8 in progress.**
+
+- `Character.hitDie` is `6 | 8 | 10 | 12` (legacy sheets default to 8). CLI presets store Rogue `8` and Sorcerer `6`; display labels stay `d8` / `d6`. Spent dice live in `entity.system.hitDiceUsed` (`0..level`, default 0)
+- Readers `readHitDiceUsed`, `hitDiceRemaining`, and `dndCanRest` are exported from the D&D package. Rest is allowed only out of combat for a living, non-dying character. Procedures `shortRest` `{ actorId, hitDiceToSpend }` and `longRest` `{ actorId }` refuse combat, death, dying, missing ids, and monsters with `Cannot rest right now`. Short Rest rejects overspend before rolling
+- Short Rest rolls `1d<hitDie> + CON` per die (minimum 1), caps at missing HP, and heals through `healEvents` so a stable 0 HP hero wakes. Zero dice still clean up. Long Rest restores full HP, all Hit Dice, spell slots, long-cadence uses, and lowers Exhaustion by 1 after healing. Both clear `clearsOnRest` effects and leave Hide untouched
+- `resetUsageEvents` drops only the usage keys due on that rest. CLI `/rest short [n]` (default 0) and `/rest long` go through `runProcedureTurn`, so each command is one seeded, narrated, undoable step
+- Verification for this 8D run (oracle only; no live-model eval):
+  - `pnpm check`: **PASS** — 67 test files, 592 tests
+  - `pnpm --filter @iron-scribe/cli build`: **PASS**
+  - `eval:7a -- --provider oracle`: **PASS 100%** (25/25 counted, 0 skipped, 0 invariant violations)
+  - `eval:7b -- --provider oracle`: **PASS 100%** (26/26 counted, 0 skipped, 0 invariant violations)
+  - `eval:7c -- --provider oracle`: **PASS 100%** (33/33 counted, 0 skipped, 0 invariant violations)
+- Still open after 8D: UI boundary / `lastTargetId` undo sync (8E), deferred P1-7 mechanics, cover/obscurement
