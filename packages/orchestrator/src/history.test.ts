@@ -129,6 +129,7 @@ describe('turn history helper', () => {
     const result = await history.finishResolved(
       draftOf('silent', [], [], engine.commits.slice(-1), [], rngBefore, 'resolved', null),
       snapBefore,
+      null,
       undefined,
     );
     expect(narrated).toBe(0);
@@ -257,5 +258,254 @@ describe('turn history helper', () => {
     orchestrator.redoTurn();
     expect(calls).toBe(afterTurn);
     expect(orchestrator.logs).toHaveLength(1);
+  });
+
+  it('restores target memory across undo, redo, branching, targetless steps, and multi-commit turns', async () => {
+    const { engine, orchestrator } = scene([
+      { text: 'Two rats.' },
+      // Turn 1: multi-commit (check + poke T1 -> rat_1)
+      {
+        text: intent({
+          ...idle,
+          checkAbility: 'dex',
+          checkSkill: 'stealth',
+          wantsAction: true,
+        }),
+      },
+      {
+        text: intent({
+          kind: 'action',
+          actionAlias: 'A1',
+          targetAlias: 'T1',
+          secondaryTargetAlias: null,
+          tertiaryTargetAlias: null,
+        }),
+      },
+      { text: 'Poked rat 1.' },
+      // Turn 2: targetless step (wait) -> preserves rat_1
+      { text: intent({ ...idle, wantsAction: true }) },
+      {
+        text: intent({
+          kind: 'action',
+          actionAlias: 'A2',
+          targetAlias: null,
+          secondaryTargetAlias: null,
+          tertiaryTargetAlias: null,
+        }),
+      },
+      { text: 'Waited.' },
+      // Turn 3: direct runAction targeting T2 (rat_2)
+      { text: 'Poked rat 2.' },
+      // Turn 4: none + clarify (no undo entry, no target change)
+      { text: intent({ ...idle, wantsAction: false }) },
+      {
+        text: intent({ ...idle, spawn1Query: 'goblin', spawn1Count: 1, spawn1Attitude: 'hostile' }),
+      },
+      // Turn 5 (after undo to rat_1): decision prompt should show T1 (rat_1) as last target
+      { text: intent({ ...idle, wantsAction: true }) },
+      {
+        text: intent({
+          kind: 'none',
+          actionAlias: null,
+          targetAlias: null,
+          secondaryTargetAlias: null,
+          tertiaryTargetAlias: null,
+        }),
+      },
+      // Turn 6 (after redo to rat_2): decision prompt should show T2 (rat_2) as last target
+      { text: intent({ ...idle, wantsAction: true }) },
+      {
+        text: intent({
+          kind: 'none',
+          actionAlias: null,
+          targetAlias: null,
+          secondaryTargetAlias: null,
+          tertiaryTargetAlias: null,
+        }),
+      },
+      // Turn 7 (after undo to rat_1, branch with runAction on T1):
+      { text: 'Branched on rat 1.' },
+      // Turn 8 (after undo all the way to null): decision prompt has no last target
+      { text: intent({ ...idle, wantsAction: true }) },
+      {
+        text: intent({
+          kind: 'none',
+          actionAlias: null,
+          targetAlias: null,
+          secondaryTargetAlias: null,
+          tertiaryTargetAlias: null,
+        }),
+      },
+    ]);
+
+    await orchestrator.runSpawn({ query: 'rat', count: 2, attitude: 'hostile' });
+    expect(engine.state.entities['rat_1']).toBeTruthy();
+    expect(engine.state.entities['rat_2']).toBeTruthy();
+
+    // Multi-commit turn targeting T1 (rat_1)
+    const t1 = await orchestrator.runTurn('Sneak and poke rat 1.');
+    expect(t1.commits).toHaveLength(2);
+
+    // Targetless step (Wait)
+    await orchestrator.runTurn('I wait.');
+
+    // Direct runAction targeting T2 (rat_2)
+    await orchestrator.runAction({ actorId: 'hero', actionAlias: 'A1', targetAlias: 'T2' });
+
+    // none & clarify push no undo entry
+    const none = await orchestrator.runTurn('I ponder.');
+    expect(none.status).toBe('none');
+    const clarify = await orchestrator.runTurn('A goblin appears.');
+    expect(clarify.status).toBe('clarify');
+
+    // Undo Turn 3 (rat_2 -> rat_1)
+    orchestrator.undoTurn();
+    const probeRat1 = await orchestrator.runTurn('Probe after undo.');
+    expect(probeRat1.status).toBe('none');
+    expect(probeRat1.logEntry.prompts.at(-1)?.scene).toContain(
+      'use T1 (Rat) only if that alias is legal',
+    );
+
+    // Redo Turn 3 (rat_1 -> rat_2)
+    orchestrator.redoTurn();
+    const probeRat2 = await orchestrator.runTurn('Probe after redo.');
+    expect(probeRat2.status).toBe('none');
+    expect(probeRat2.logEntry.prompts.at(-1)?.scene).toContain(
+      'use T2 (Rat) only if that alias is legal',
+    );
+
+    // Undo Turn 3 and branch with runAction on T1
+    orchestrator.undoTurn();
+    await orchestrator.runAction({ actorId: 'hero', actionAlias: 'A1', targetAlias: 'T1' });
+    expect(orchestrator.canRedoTurn).toBe(false);
+
+    // Undo branch, targetless Wait, and Turn 1 -> back to null
+    orchestrator.undoTurn();
+    orchestrator.undoTurn();
+    orchestrator.undoTurn();
+    const probeNull = await orchestrator.runTurn('Probe at null.');
+    expect(probeNull.logEntry.prompts.at(-1)?.scene).not.toContain('only if that alias is legal');
+  });
+
+  it('rolls back target memory when turnEnd throws in runTurn or runAction, and keeps it on narration error', async () => {
+    let failTurnEnd = false;
+    const baseSystem = createFakeSystem();
+    const system = {
+      ...baseSystem,
+      turnEnd() {
+        if (failTurnEnd) throw new Error('turnEnd boom');
+        return null;
+      },
+    };
+    const engine = createEngine({ system, initialState: createInitialState({ seed: 'rollback' }) });
+    engine.commit('hero', [{ type: 'entity.spawned', entity: makeEntity('hero') }]);
+    const scripted = createScriptedLlmClient([
+      { text: 'Two rats.' },
+      // Establish rat_1 as initial target
+      { text: 'Poked rat 1.' },
+      // runTurn tries to target T2 (rat_2), but turnEnd throws
+      { text: intent({ ...idle, wantsAction: true }) },
+      {
+        text: intent({
+          kind: 'action',
+          actionAlias: 'A1',
+          targetAlias: 'T2',
+          secondaryTargetAlias: null,
+          tertiaryTargetAlias: null,
+        }),
+      },
+      // Probe decision prompt after runTurn rollback -> must still be T1
+      { text: intent({ ...idle, wantsAction: true }) },
+      {
+        text: intent({
+          kind: 'none',
+          actionAlias: null,
+          targetAlias: null,
+          secondaryTargetAlias: null,
+          tertiaryTargetAlias: null,
+        }),
+      },
+      // Probe decision prompt after runAction rollback -> must still be T1
+      { text: intent({ ...idle, wantsAction: true }) },
+      {
+        text: intent({
+          kind: 'none',
+          actionAlias: null,
+          targetAlias: null,
+          secondaryTargetAlias: null,
+          tertiaryTargetAlias: null,
+        }),
+      },
+      // Narration error on T2 -> keeps T2!
+      { text: intent({ ...idle, wantsAction: true }) },
+      {
+        text: intent({
+          kind: 'none',
+          actionAlias: null,
+          targetAlias: null,
+          secondaryTargetAlias: null,
+          tertiaryTargetAlias: null,
+        }),
+      },
+    ]);
+    let failNarration = false;
+    const llm: LlmClient = {
+      generateObject: (req) => scripted.generateObject(req),
+      generateText: (req) =>
+        failNarration ? Promise.reject(new Error('narration failed')) : scripted.generateText(req),
+      streamText: (req) => scripted.streamText(req),
+    };
+    const orchestrator = createOrchestrator({ engine, system, llm, actorId: 'hero' });
+    await orchestrator.runSpawn({ query: 'rat', count: 2, attitude: 'hostile' });
+    await orchestrator.runAction({ actorId: 'hero', actionAlias: 'A1', targetAlias: 'T1' });
+
+    const snapBefore = engine.snapshot();
+    const rngBefore = engine.state.rng;
+    const canUndoBefore = orchestrator.canUndoTurn;
+    const canRedoBefore = orchestrator.canRedoTurn;
+
+    failTurnEnd = true;
+    await expect(orchestrator.runTurn('Poke rat 2.')).rejects.toThrow('turnEnd boom');
+    expect(engine.snapshot()).toEqual(snapBefore);
+    expect(engine.state.rng).toEqual(rngBefore);
+    expect(orchestrator.canUndoTurn).toBe(canUndoBefore);
+    expect(orchestrator.canRedoTurn).toBe(canRedoBefore);
+
+    failTurnEnd = false;
+    const probe1 = await orchestrator.runTurn('Probe 1.');
+    expect(probe1.logEntry.prompts.at(-1)?.scene).toContain(
+      'use T1 (Rat) only if that alias is legal',
+    );
+
+    failTurnEnd = true;
+    await expect(
+      orchestrator.runAction({ actorId: 'hero', actionAlias: 'A1', targetAlias: 'T2' }),
+    ).rejects.toThrow('turnEnd boom');
+    expect(engine.snapshot()).toEqual(snapBefore);
+    expect(engine.state.rng).toEqual(rngBefore);
+    expect(orchestrator.canUndoTurn).toBe(canUndoBefore);
+    expect(orchestrator.canRedoTurn).toBe(canRedoBefore);
+
+    failTurnEnd = false;
+    const probe2 = await orchestrator.runTurn('Probe 2.');
+    expect(probe2.logEntry.prompts.at(-1)?.scene).toContain(
+      'use T1 (Rat) only if that alias is legal',
+    );
+
+    failNarration = true;
+    const kept = await orchestrator.runAction({
+      actorId: 'hero',
+      actionAlias: 'A1',
+      targetAlias: 'T2',
+    });
+    expect(kept.narrationError).toBe('narration failed');
+    failNarration = false;
+
+    orchestrator.undoTurn();
+    orchestrator.redoTurn();
+    const probe3 = await orchestrator.runTurn('Probe after narration error.');
+    expect(probe3.logEntry.prompts.at(-1)?.scene).toContain(
+      'use T2 (Rat) only if that alias is legal',
+    );
   });
 });

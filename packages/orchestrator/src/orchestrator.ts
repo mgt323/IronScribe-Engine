@@ -1,22 +1,44 @@
 import { type Engine, type EntityId, type RuleSystem } from '@iron-scribe/engine-core';
 import type { LlmClient, StructuredPrompt } from '@iron-scribe/llm';
 
-import { advanceCombatUntilPlayer, rebindRequest, runDyingTurn, runPlayerTurn } from './combat.js';
+import { advanceCombatUntilPlayer, performBound, runDyingTurn, runPlayerTurn } from './combat.js';
 import { answerOf, draftOf, performed, spawnDirect, type Applied } from './helpers.js';
 import { createHistory } from './history.js';
 import { spawnFrom, type PendingSpawn } from './spawn-turn.js';
 import { actionFrom, checkFrom, readIntent } from './steps.js';
-import type { Orchestrator, RunTurnOptions, TurnResult, TurnStatus } from './types.js';
+import type {
+  Orchestrator,
+  RunTurnOptions,
+  TurnLogEntry,
+  TurnResult,
+  TurnStatus,
+} from './types.js';
 
 export function createOrchestrator(options: {
   engine: Engine;
   system: RuleSystem;
   llm: LlmClient;
   actorId: EntityId;
+  initial?: {
+    readonly logs?: readonly TurnLogEntry[];
+    readonly lastTargetId?: EntityId | null;
+  };
 }): Orchestrator {
-  const { engine, system, llm, actorId } = options;
-  const ctx = { engine, system, llm, actorId, memory: { lastTargetId: null as string | null } };
-  const history = createHistory({ engine, llm, actorId });
+  const { engine, system, llm, actorId, initial } = options;
+  const ctx = {
+    engine,
+    system,
+    llm,
+    actorId,
+    memory: { lastTargetId: initial?.lastTargetId ?? null },
+  };
+  const history = createHistory({
+    engine,
+    llm,
+    actorId,
+    memory: ctx.memory,
+    ...(initial?.logs ? { initialLogs: initial.logs } : {}),
+  });
   /** An ambiguous slot waits here so the answer keeps the rest of the turn. */
   let pending: PendingSpawn | null = null;
 
@@ -26,6 +48,7 @@ export function createOrchestrator(options: {
   ): Promise<TurnResult> {
     let input = rawInput;
     const snapBefore = engine.snapshot();
+    const targetBefore = ctx.memory.lastTargetId;
     const rngBefore = engine.state.rng;
     const started = engine.commits.length;
     const prompts: StructuredPrompt[] = [];
@@ -44,7 +67,7 @@ export function createOrchestrator(options: {
         const facts = runDyingTurn(engine, system, actorId, dying);
         const commits = engine.commits.slice(started);
         const draft = draftOf(input, [], [], commits, facts, rngBefore, 'resolved', null);
-        return await history.finishResolved(draft, snapBefore, run);
+        return await history.finishResolved(draft, snapBefore, targetBefore, run);
       }
       const answered = pending ? answerOf(pending, input) : null;
       pending = null;
@@ -55,7 +78,7 @@ export function createOrchestrator(options: {
       if (spawned.clarification) {
         engine.restore(snapBefore);
         if (spawned.progress) {
-          pending = { input, ...spawned.progress };
+          pending = { input, ...spawned.progress, clarification: spawned.clarification };
         }
         return history.record(
           draftOf(
@@ -81,9 +104,10 @@ export function createOrchestrator(options: {
       const status: TurnStatus = commits.length === 0 ? 'none' : 'resolved';
       const draft = draftOf(input, prompts, rawResponses, commits, facts, rngBefore, status, null);
       if (commits.length === 0) return history.record(draft, null, null);
-      return await history.finishResolved(draft, snapBefore, run);
+      return await history.finishResolved(draft, snapBefore, targetBefore, run);
     } catch (error) {
       engine.restore(snapBefore);
+      ctx.memory.lastTargetId = targetBefore;
       throw error;
     }
   }
@@ -94,6 +118,7 @@ export function createOrchestrator(options: {
     run: RunTurnOptions | undefined,
   ): Promise<TurnResult> {
     const snapBefore = engine.snapshot();
+    const targetBefore = ctx.memory.lastTargetId;
     const rngBefore = engine.state.rng;
     try {
       pending = null;
@@ -118,10 +143,12 @@ export function createOrchestrator(options: {
       return await history.finishResolved(
         draftOf(input, [], [], applied.commits, applied.facts, rngBefore, 'resolved', null),
         snapBefore,
+        targetBefore,
         run,
       );
     } catch (error) {
       engine.restore(snapBefore);
+      ctx.memory.lastTargetId = targetBefore;
       throw error;
     }
   }
@@ -132,11 +159,24 @@ export function createOrchestrator(options: {
     get logs() {
       return history.logs;
     },
+    get pendingClarification() {
+      return pending?.clarification ?? null;
+    },
     get canUndoTurn() {
       return history.canUndo;
     },
     get canRedoTurn() {
       return history.canRedo;
+    },
+    exportSession(seed) {
+      return {
+        version: 1,
+        seed,
+        actorId,
+        commits: [...engine.commits],
+        logs: [...history.logs],
+        lastTargetId: ctx.memory.lastTargetId,
+      };
     },
     runTurn: (input, run) => runMechanics(input, run),
     runAction: (request, run) =>
@@ -159,10 +199,7 @@ export function createOrchestrator(options: {
                 system,
                 actorId,
                 request.targetAlias !== null || (request.targetAliases?.length ?? 0) > 0,
-                () => {
-                  const bound = rebindRequest(engine, request, menuBefore);
-                  return bound === null ? [] : [...engine.perform(bound).facts];
-                },
+                () => performBound(engine, actorId, request, menuBefore, ctx.memory),
               );
           return { commits: engine.commits.slice(started), facts, clarification: null };
         },

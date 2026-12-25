@@ -7,7 +7,7 @@ import {
 } from '@iron-scribe/engine-core';
 import type { LlmClient, StructuredPrompt } from '@iron-scribe/llm';
 
-import { rebindRequest, runPlayerTurn } from './combat.js';
+import { performBound, runPlayerTurn } from './combat.js';
 import { buildDecisionPrompt, buildIntentPrompt } from './prompts.js';
 import {
   buildDecisionSchema,
@@ -96,10 +96,10 @@ export async function actionFrom(
   if (result.data.kind === 'none' || result.data.actionAlias === null) return [];
   const { actionAlias, targetAlias } = result.data;
   const targetAliases = targetAliasesOf(result.data);
-  const aimed = menu.targets.find((target) => target.alias === targetAlias);
-  return runPlayerTurn(ctx.engine, ctx.system, ctx.actorId, targetAlias !== null, () => {
-    const request = rebindRequest(
+  return runPlayerTurn(ctx.engine, ctx.system, ctx.actorId, targetAlias !== null, () =>
+    performBound(
       ctx.engine,
+      ctx.actorId,
       {
         actorId: ctx.actorId,
         actionAlias,
@@ -107,10 +107,7 @@ export async function actionFrom(
         ...(targetAliases.length > 1 ? { targetAliases } : {}),
       },
       menu,
-    );
-    if (request === null) return [];
-    const commit = ctx.engine.perform(request);
-    if (aimed) ctx.memory.lastTargetId = aimed.entityId;
-    return [...commit.facts];
-  });
+      ctx.memory,
+    ),
+  );
 }

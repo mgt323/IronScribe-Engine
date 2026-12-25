@@ -283,3 +283,11 @@ wired; other class features stay deferred.
   including short features. Recharge ids, unknown keys, and retained order stay.
   `clearsOnRest` effects expire; Hide (`invisible`, `hiddenStealthDc`) does not.
   Cleanup runs even when nothing else changes. One rest is one engine commit.
+
+## Pure UI projection (8E)
+
+- `buildDndUiView(state, actorId, catalog): DndUiView` (`ui-view.ts`, `ui-sheet.ts`, exported from `src/index.ts`) — pure read-only projection returning `{ combat, canShortRest, canLongRest, engaged, nearby, sheet }`.
+- `combat`: `{ active, round, phase, currentActorId, turnBudget }` (`turnBudget` mirrors `buildMenu(state, actorId, catalog).turnBudget ?? null`).
+- `engaged` / `nearby`: `DndEntityView[]` in spawn order (omitting `gone` entities), with `effects` (`effectsOn`) and `concentratingOn` (`concentratingEffect`) separated.
+- `sheet`: `DndCharacterSheetView | null` (`null` for non-character actors), projecting level, numeric `hitDie`, `hitDiceRemaining`/`Max`, HP, AC, `proficiencyBonus`, all 6 `saves`, all 18 `skills`, `weapons`, `armor`, `shield`, `spellcasting` (effective DC including active Innate Sorcery `+1`), and `features` (`feature:innate-sorcery` remaining/max when `sorcererLevel >= 1`).
+- `hiddenStealthDc(entity)` is exported from `src/index.ts` for reading stored Hide DC.

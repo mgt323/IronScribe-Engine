@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 import type { Procedure, SpawnRequest } from '@iron-scribe/engine-core';
 
@@ -101,22 +101,26 @@ export const HELP = `Commands:
   /end                pass remaining actions
   /undo, /redo        one player step, including its NPC response
   /log                prompts, facts, narration, RNG
-  /save <path>        session JSON (no API key)
+  /save <path>        versioned session JSON (refused during clarification; no API key)
+  /load <path>        load a saved session (fresh undo boundary)
   /help, /quit
 `;
 
 export function saveSession(session: CliSession, path: string): void {
-  const { engine, logs } = session.orchestrator;
+  if (session.orchestrator.pendingClarification !== null) {
+    throw new Error('Cannot save while a spawn clarification is pending.');
+  }
   const body = {
-    seed: session.seed,
-    actorId: session.actorId,
+    snapshot: session.orchestrator.exportSession(session.seed),
     characterName: session.characterName,
     backstory: session.backstory,
-    state: engine.state,
-    commits: engine.commits,
-    logs,
+    archetype: session.archetype,
   };
   writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`);
+}
+
+export function loadSessionJson(path: string): unknown {
+  return JSON.parse(readFileSync(path, 'utf8')) as unknown;
 }
 
 export function printLog(session: CliSession, writer: LineWriter): void {

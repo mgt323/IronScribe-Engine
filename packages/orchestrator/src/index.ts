@@ -1,3 +1,4 @@
+export { hydrateOrchestrator } from './hydration.js';
 export { narrateFacts } from './narrate.js';
 export { createOrchestrator } from './orchestrator.js';
 export {
@@ -11,6 +12,7 @@ export type { ActionDecision, TurnIntent } from './schemas.js';
 export type {
   Orchestrator,
   RunTurnOptions,
+  SessionSnapshot,
   TurnClarification,
   TurnLogEntry,
   TurnResult,

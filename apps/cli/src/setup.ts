@@ -1,19 +1,12 @@
-import type { ActionMenu, Entity, GameState } from '@iron-scribe/engine-core';
+import type { ActionMenu, GameState } from '@iron-scribe/engine-core';
 import type { LlmClient } from '@iron-scribe/llm';
-import { ORCHESTRATOR_PREFIX } from '@iron-scribe/orchestrator';
+import { ORCHESTRATOR_PREFIX, type TurnClarification } from '@iron-scribe/orchestrator';
 import {
-  proficiencyBonus,
-  readCharacter,
-  readSlotsUsed,
-  spellAttackBonus,
-  spellSaveDc,
-  readConditions,
-  readCreature,
-  combatPhase,
-  readDeathSaves,
-  readEncounter,
+  buildDndUiView,
   type Catalog,
-  type CombatPhase,
+  type DndCharacterSheetView,
+  type DndEntityView,
+  type DndUiView,
 } from '@iron-scribe/system-dnd5e-2024';
 import { z } from 'zod';
 
@@ -51,85 +44,114 @@ function signed(value: number): string {
   return value >= 0 ? `+${String(value)}` : String(value);
 }
 
-const ABILITY_CODE = { str: 'STR', dex: 'DEX', con: 'CON', int: 'INT', wis: 'WIS', cha: 'CHA' };
-
-function spellLines(entity: Entity, catalog: Catalog): string[] {
-  const sheet = readCharacter(entity);
-  if (sheet.spellcastingAbility === null) return [];
-  const names = (ids: readonly string[]) =>
-    ids.map((id) => catalog.spells.get(id)?.name ?? id).join(', ') || 'none';
-  const used = readSlotsUsed(entity);
-  const slots = Object.entries(sheet.spellSlots)
-    .map(
-      ([level, total]) => `level ${level}: ${String(total - (used[level] ?? 0))}/${String(total)}`,
-    )
+function spellLines(sheet: DndCharacterSheetView): string[] {
+  const sc = sheet.spellcasting;
+  if (!sc) return [];
+  const names = (items: readonly { readonly name: string }[]) =>
+    items.map((item) => item.name).join(', ') || 'none';
+  const slots = sc.slots
+    .map((slot) => `level ${String(slot.level)}: ${String(slot.remaining)}/${String(slot.max)}`)
     .join(', ');
   return [
-    `Spellcasting: ${ABILITY_CODE[sheet.spellcastingAbility]}, spell attack ${signed(spellAttackBonus(sheet))}, save DC ${String(spellSaveDc(sheet))}`,
-    `Cantrips: ${names(sheet.cantrips)}`,
-    `Prepared spells: ${names(sheet.preparedSpells)}`,
+    `Spellcasting: ${sc.ability.toUpperCase()}, spell attack ${signed(sc.attackBonus)}, save DC ${String(sc.saveDc)}`,
+    `Cantrips: ${names(sc.cantrips)}`,
+    `Prepared spells: ${names(sc.preparedSpells)}`,
     `Spell slots: ${slots || 'none'}`,
   ];
 }
 
-/** Level 1 sheet. Class and hit die are labels; the numbers come from the entity. */
+function restLine(view: DndUiView): string {
+  const options = [view.canShortRest ? 'short' : '', view.canLongRest ? 'long' : ''].filter(
+    Boolean,
+  );
+  return `Rest: ${options.length > 0 ? options.join(', ') : 'unavailable'}`;
+}
+
+/** Character sheet rendered from the D&D UI view; class label and backstory are CLI metadata. */
 export function formatCharacterSheet(
-  entity: Entity,
+  state: GameState,
+  actorId: string,
   catalog: Catalog,
   backstory: string | null,
   archetype: Archetype = 'rogue',
 ): string {
-  const sheet = readCharacter(entity);
-  const view = readCreature(entity, catalog);
+  const view = buildDndUiView(state, actorId, catalog);
+  const sheet = view.sheet;
+  if (!sheet) throw new Error('No character');
+  const actor =
+    view.engaged.find((entry) => entry.id === actorId) ??
+    view.nearby.find((entry) => entry.id === actorId);
   const label = ARCHETYPE_LABEL[archetype];
-  const skills = sheet.skillProficiencies
-    .map((entry) => {
-      const name = catalog.skills.get(entry.skill)?.name ?? entry.skill;
-      return entry.expertise ? `${name} (Expertise)` : name;
-    })
+  const skills = sheet.skills
+    .filter((entry) => entry.proficient)
+    .map((entry) => (entry.expertise ? `${entry.label} (Expertise)` : entry.label))
     .join(', ');
-  const saves = sheet.saveProficiencies
-    .map((ability) => `${ABILITY_CODE[ability]} ${signed(view.saveBonus(ability))}`)
+  const saves = sheet.saves
+    .filter((entry) => entry.proficient)
+    .map((entry) => `${entry.id.toUpperCase()} ${signed(entry.bonus)}`)
     .join(', ');
+  const features =
+    sheet.features.length > 0
+      ? [
+          `Features: ${sheet.features.map((f) => `${f.label} (${String(f.remaining)}/${String(f.max)})`).join(', ')}`,
+        ]
+      : [];
   const lines = [
-    entity.name,
+    actor?.name ?? actorId,
     backstory ?? 'No backstory.',
-    `Level 1 ${label.name}`,
-    `Hit Die ${label.hitDie}`,
-    `HP ${String(entity.hp.current)}/${String(entity.hp.max)}`,
-    `Proficiency Bonus ${signed(proficiencyBonus(sheet.level))}`,
+    `Level ${String(sheet.level)} ${label.name}`,
+    `Hit Die d${String(sheet.hitDie)} (${String(sheet.hitDiceRemaining)}/${String(sheet.hitDiceMax)} remaining)`,
+    `HP ${String(sheet.hp.current)}/${String(sheet.hp.max)}`,
+    `Proficiency Bonus ${signed(sheet.proficiencyBonus)}`,
     `Saving throws: ${saves}`,
     `Skills: ${skills}`,
     `Weapons: ${sheet.weapons.join(', ')}`,
-    ...spellLines(entity, catalog),
-    `Armor: ${sheet.armor ?? 'none'}`,
-    `AC ${String(view.ac)}`,
+    ...spellLines(sheet),
+    ...features,
+    `Armor: ${sheet.armor ?? 'none'}${sheet.shield ? ' + shield' : ''}`,
+    `AC ${String(sheet.ac)}`,
+    restLine(view),
   ];
   return `${lines.join('\n')}\n`;
 }
 
-function entityLine(state: GameState, id: string, catalog: Catalog): string {
-  const entity = state.entities[id];
-  if (!entity) return id;
-  const view = readCreature(entity, catalog);
-  const conditions = readConditions(entity).ids;
-  const attitude = entity.system['attitude'];
+function entityLine(entity: DndEntityView): string {
+  const effects = entity.effects
+    .map((effect) => `${effect.label} (${String(effect.roundsRemaining)}r)`)
+    .join(', ');
   const extras = [
-    conditions.length > 0 ? conditions.join(', ') : '',
-    typeof attitude === 'string' ? attitude : '',
+    entity.conditions.length > 0 ? entity.conditions.join(', ') : '',
+    entity.exhaustion > 0 ? `exhaustion ${String(entity.exhaustion)}` : '',
+    entity.attitude ?? '',
+    effects,
+    entity.concentratingOn ? `concentrating: ${entity.concentratingOn.label}` : '',
   ].filter((part) => part !== '');
   const tail = extras.length > 0 ? `, ${extras.join(', ')}` : '';
-  return `${entity.name} (${entity.id}) ${String(entity.hp.current)}/${String(entity.hp.max)} HP, AC ${String(view.ac)}${tail}`;
+  return `${entity.name} (${entity.id}) ${String(entity.hp.current)}/${String(entity.hp.max)} HP, AC ${String(entity.ac)}${tail}`;
 }
 
 /** Dying and dead are explicit; stable and active heroes need no extra line. */
-function heroStatusLine(state: GameState, actorId: string, phase: CombatPhase): string[] {
-  if (phase === 'dead') return ['Status: DEAD'];
-  if (phase !== 'dying') return [];
-  const tally = readDeathSaves(state.entities[actorId]);
+function heroStatusLine(view: DndUiView, actorId: string): string[] {
+  if (view.combat.phase === 'dead') return ['Status: DEAD'];
+  if (view.combat.phase !== 'dying') return [];
+  const actor =
+    view.engaged.find((entry) => entry.id === actorId) ??
+    view.nearby.find((entry) => entry.id === actorId);
+  const tally = actor?.deathSaves ?? null;
   return [
     `Status: DYING (successes ${String(tally?.successes ?? 0)}/3, failures ${String(tally?.failures ?? 0)}/3). Any input rolls your death save.`,
   ];
+}
+
+function pendingLines(pendingClarification: TurnClarification | null | undefined): string[] {
+  if (!pendingClarification) return [];
+  const lines = [`Pending: ${pendingClarification.message}`];
+  if (pendingClarification.candidates.length > 0) {
+    lines.push(
+      `Candidates: ${pendingClarification.candidates.map((c) => `${c.id} (${c.name})`).join(', ')}`,
+    );
+  }
+  return lines;
 }
 
 /** Present creatures plus the legal A# / T# menu. */
@@ -138,14 +160,12 @@ export function formatSceneStatus(
   actorId: string,
   catalog: Catalog,
   menu: ActionMenu,
+  pendingClarification?: TurnClarification | null,
 ): string {
-  const present = state.spawnOrder.filter((id) => state.entities[id]?.proximity === 'engaged');
-  const nearby = state.spawnOrder.filter((id) => state.entities[id]?.proximity === 'nearby');
+  const view = buildDndUiView(state, actorId, catalog);
   const scene = [
-    ...(present.length > 0 ? present.map((id) => entityLine(state, id, catalog)) : ['(nobody)']),
-    ...(nearby.length > 0
-      ? ['Nearby (not engaged):', ...nearby.map((id) => entityLine(state, id, catalog))]
-      : []),
+    ...(view.engaged.length > 0 ? view.engaged.map(entityLine) : ['(nobody)']),
+    ...(view.nearby.length > 0 ? ['Nearby (not engaged):', ...view.nearby.map(entityLine)] : []),
   ];
   const actions =
     menu.actions.length > 0
@@ -155,18 +175,31 @@ export function formatSceneStatus(
     menu.targets.length > 0
       ? menu.targets.map((target) => `${target.alias} ${target.label}`)
       : ['(none)'];
-  const encounter = readEncounter(state);
-  const phase = combatPhase(state, actorId);
-  const combat = encounter
+  const combat = view.combat.active
     ? [
-        `Combat: round ${String(encounter.round)}` +
-          (phase === 'suspended' ? ' (suspended: you cannot act)' : ''),
+        `Combat: round ${String(view.combat.round)}` +
+          (view.combat.phase === 'suspended' ? ' (suspended: you cannot act)' : ''),
+      ]
+    : [];
+  const budget = view.combat.turnBudget
+    ? [
+        `Budget: ${
+          [
+            view.combat.turnBudget.action ? 'Action' : '',
+            view.combat.turnBudget.bonus ? 'Bonus' : '',
+          ]
+            .filter(Boolean)
+            .join(', ') || 'none'
+        }`,
       ]
     : [];
   return [
     scene.join('\n'),
     ...combat,
-    ...heroStatusLine(state, actorId, phase),
+    ...budget,
+    ...heroStatusLine(view, actorId),
+    restLine(view),
+    ...pendingLines(pendingClarification),
     `You: ${actorId}`,
     `Actions: ${actions.join(', ')}`,
     `Targets: ${targets.join(', ')}`,

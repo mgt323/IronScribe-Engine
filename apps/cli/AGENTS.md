@@ -11,9 +11,9 @@ a name and a backstory. It does not draft scores, hit points, or gear.
 ## Public interface
 
 - `createCliSession({ seed, character, characterName, backstory?, archetype?, llm, catalog })`
-  spawns the hero before the orchestrator exists, so `/undo` cannot remove them
+  spawns the hero before the orchestrator exists, so `/undo` cannot remove them. `hydrateCliSession({ snapshot, llm, catalog })` validates `{ snapshot, characterName, backstory, archetype }`, delegates `snapshot` to `hydrateOrchestrator`, verifies `actorId === 'hero'` and the character sheet, and returns a `CliSession` without respawning the hero
 - `handleCliLine(session, line, writer)` — `/status`, `/sheet`, `/act`, `/spawn`,
-  `/init`, `/rest`, `/end`, `/undo`, `/redo`, `/log`, `/save`, `/help`, `/quit`.
+  `/init`, `/rest`, `/end`, `/undo`, `/redo`, `/log`, `/save`, `/load`, `/help`, `/quit`.
   Read-only commands do not touch undo or redo. `/act A# [T#] [T#] [T#]`
   names a current menu alias. `/end` finds `cost === 'endTurn'` on the
   current menu and dispatches that alias through `runAction`, the same path
@@ -25,8 +25,9 @@ a name and a backstory. It does not draft scores, hit points, or gear.
   `/redo` restore one player step, including its NPC response. `storage.ts`
   holds save, log, help, and the `/act`, `/spawn`, and `/rest` parsers;
   `session.ts` keeps dispatch and `printTurn`
-- `/save` writes seed, actor id, name, backstory, state, commits, and logs.
-  It never writes an API key
+- `/save <path>` writes `{ snapshot, characterName, backstory, archetype }` using `orchestrator.exportSession(session.seed)`. It refuses to save (before opening the file) while `pendingClarification !== null`, and never writes an API key
+- `/load <path>` reads UTF-8 JSON, hydrates via `hydrateCliSession`, and atomically replaces the session's seed, metadata, system, and orchestrator (preserving `CliSession` identity and starting a fresh undo/redo boundary)
+- `/status`, `/scene`, and `/sheet` render exclusively from `buildDndUiView(...)`, `engine.menu(actorId)`, and `orchestrator.pendingClarification`, with zero raw `entity.system[...]` reads in `apps/cli/src/`
 - `bin/play.mjs` (`pnpm play`) reads `--api-key` or `GEMINI_API_KEY` /
   `GOOGLE_API_KEY` / `OPENAI_API_KEY` and passes the key only to the adapter.
   `--hp <n>` (1-9999) overrides the preset's hit point maximum, for testing only
@@ -93,6 +94,8 @@ a name and a backstory. It does not draft scores, hit points, or gear.
   pnpm --filter @iron-scribe/cli build
   pnpm --filter @iron-scribe/cli eval:7c -- --url http://127.0.0.1:5001 --runs 3 --out 7c.jsonl --summary 7c.json
   ```
+
+- `eval/stage-8/run.mjs` is the Stage 8 eval suite (`pnpm --filter @iron-scribe/cli eval:8 -- <flags>`), verifying 8A–8E across five categories: `hardening` (per-action `validTargets` with downed friendly + standing hostile), `action-economy` (multi-step Sorcerer turns, `/end` and prose end-turn, per-step undo/redo, Rogue auto-end, mid-turn restraint), `effects` (Dodge 1-round expiry, Innate Sorcery 10 rounds, Bless `+1d4` / Concentration replacement / 0-HP break), `rest` (Short Rest capped healing, Long Rest full recovery + Exhaustion `-1`, combat refusal), and `boundary` (mid-turn `/save` + `/load` replay equivalence, `lastTargetId` undo/redo, forced post-action rollback, pending clarification `/save` refusal). Supports `--provider oracle`, `--url`, `--runs`, `--out`, `--summary`, `--only`, `--list`, `--help`.
 
 ## Archetypes and spells (7B.2)
 

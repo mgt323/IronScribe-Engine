@@ -119,11 +119,12 @@ describe('Sorcerer preset', () => {
     expect(out.text()).toContain('Cantrips: Fire Bolt, Ray of Frost, Mage Hand, Prestidigitation');
     expect(out.text()).toContain('Prepared spells: Burning Hands, Magic Missile');
     expect(out.text()).toContain('Spell slots: level 1: 2/2');
+    expect(out.text()).toContain('Features: Innate Sorcery (2/2)');
     expect(out.text()).toContain('CON +4, CHA +5');
     expect(out.text()).toContain('AC 12');
-    const hero = s.orchestrator.engine.state.entities['hero'];
-    if (!hero) throw new Error('missing hero');
-    expect(formatCharacterSheet(hero, catalog, null, 'sorcerer')).toContain('Level 1 Sorcerer');
+    expect(
+      formatCharacterSheet(s.orchestrator.engine.state, 'hero', catalog, null, 'sorcerer'),
+    ).toContain('Level 1 Sorcerer');
   });
 });
 
