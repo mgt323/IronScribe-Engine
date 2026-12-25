@@ -1,5 +1,6 @@
 import { roll, type Rng } from '@iron-scribe/dice';
 import {
+  applyEvents,
   EngineError,
   type CoreEvent,
   type Entity,
@@ -11,10 +12,12 @@ import { z } from 'zod';
 
 import { readCharacter } from './character.js';
 import { readEncounter } from './combat.js';
+import { conditionEvents, readConditions } from './conditions.js';
 import { healEvents, isDead, isDying } from './death-saves.js';
 import { clearRestEffects } from './effects.js';
 import { FEATURE_SPECS } from './features.js';
 import { abilityModifier } from './modifiers.js';
+import { readSlotsUsed } from './spell-data.js';
 import { resetUsageEvents } from './usage.js';
 
 /** Spent Hit Dice live in `entity.system.hitDiceUsed`, not on the sheet. Absent means 0. */
@@ -111,6 +114,50 @@ export function runShortRest(
   facts.push({
     key: 'rest',
     text: `${actor.name} finishes a Short Rest, spending ${String(hitDiceToSpend)} Hit Dice and regaining ${String(gain)} HP`,
+  });
+  return { events, facts };
+}
+
+/** SRD 5.2.1 Long Rest: full HP, all Hit Dice, slots, long cleanup, Exhaustion −1. No RNG. */
+export function runLongRest(state: GameState, actorId: string): Resolution {
+  refuseIfCannotRest(state, actorId, 'canLongRest');
+  const actor = state.entities[actorId];
+  if (!actor) throw new EngineError('invalid_combat_state', 'Cannot rest right now');
+  readHitDiceUsed(actor);
+  const missing = actor.hp.max - actor.hp.current;
+  const healing =
+    missing > 0 ? healEvents(actor, missing) : { events: [] as CoreEvent[], facts: [] as Fact[] };
+  const events: CoreEvent[] = [...healing.events];
+  const facts: Fact[] = [...healing.facts];
+  if (readHitDiceUsed(actor) > 0) {
+    events.push({
+      type: 'entity.systemDataSet',
+      entityId: actor.id,
+      key: 'hitDiceUsed',
+      value: 0,
+    });
+  }
+  if (Object.keys(readSlotsUsed(actor)).length > 0) {
+    events.push({
+      type: 'entity.systemDataSet',
+      entityId: actor.id,
+      key: 'spellSlotsUsed',
+      value: {},
+    });
+  }
+  const running = applyEvents(state, healing.events);
+  const updated = running.entities[actorId];
+  if (!updated) throw new EngineError('invalid_combat_state', 'Cannot rest right now');
+  const exhaustion = readConditions(updated).exhaustion;
+  if (exhaustion > 0) {
+    events.push(...conditionEvents(updated, { op: 'setExhaustion', level: exhaustion - 1 }, []));
+  }
+  const cleanup = restCleanup(state, actor, 'long');
+  events.push(...cleanup.events);
+  facts.push(...cleanup.facts);
+  facts.push({
+    key: 'rest',
+    text: `${actor.name} finishes a Long Rest, recovering ${String(missing)} HP, all Hit Dice, and spent resources`,
   });
   return { events, facts };
 }
