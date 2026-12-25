@@ -62,6 +62,7 @@ export { expandMultiattack, expandMultiattackVariants } from './rules/multiattac
 export { HydraState, readHydraState } from './rules/hydra.js';
 export { chooseNpcAction } from './rules/npc-policy.js';
 export { readUsage, runRecharge } from './rules/usage.js';
+export { FEATURE_SPECS } from './rules/features.js';
 export {
   rollInitiative,
   type EncounterOrderEntry,

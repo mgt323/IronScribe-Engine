@@ -50,6 +50,22 @@ export function useActionEvents(entity: Entity, action: MonsterAction): CoreEven
   return [{ type: 'entity.systemDataSet', entityId: entity.id, key: 'usage', value: next }];
 }
 
+/** Uses remaining for a counted feature key in `usage.counts`. */
+export function usesLeft(entity: Entity, key: string, maxUses: number): number {
+  const used = readUsage(entity).counts[key] ?? 0;
+  return Math.max(0, maxUses - used);
+}
+
+/** Records one use of a counted feature key while preserving other usage state. */
+export function useFeatureEvents(entity: Entity, key: string): CoreEvent[] {
+  const state = readUsage(entity);
+  const next: UsageState = {
+    ...state,
+    counts: { ...state.counts, [key]: (state.counts[key] ?? 0) + 1 },
+  };
+  return [{ type: 'entity.systemDataSet', entityId: entity.id, key: 'usage', value: next }];
+}
+
 /** Expended recharge actions of a monster, in stat block order. */
 export function expendedRecharges(entity: Entity): MonsterAction[] {
   if (entity.system['monster'] === undefined) return [];
