@@ -1,3 +1,4 @@
+import { createScriptedRng } from '@iron-scribe/dice';
 import {
   applyEvents,
   createInitialState,
@@ -20,6 +21,7 @@ import {
   clearIncapacitatedEffects,
   clearRestEffects,
   dropConcentration,
+  rollBlessBonus,
   tickEffects,
 } from './effects.js';
 
@@ -441,5 +443,48 @@ describe('effect expiry and cleanup policies (8C.02)', () => {
     const s4 = applyEvents(s3, rest.events);
     expect(readEffects(s4)).toEqual([]);
     expect(clearRestEffects(s4)).toEqual({ events: [], facts: [] });
+  });
+});
+
+describe('rollBlessBonus (8C.04)', () => {
+  it('returns zero without drawing when unblessed', () => {
+    const state = makeState(makeActor('hero', 'Hero'));
+    const rng = createScriptedRng([]);
+    expect(rollBlessBonus(state, 'hero', rng)).toEqual({ bonus: 0, note: null });
+  });
+
+  it('rolls 1d4 once even with multiple Bless sources and formats the note', () => {
+    const base = makeState(makeActor('c1', 'C1'), makeActor('c2', 'C2'), makeActor('hero', 'Hero'));
+    const s1 = applyEvents(
+      base,
+      addEffect(base, {
+        kind: 'bless',
+        label: 'Bless',
+        sourceId: 'c1',
+        targetIds: ['hero'],
+        concentration: true,
+        expires: { on: 'startOfTurn', actorId: 'c1', rounds: 10 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: true,
+      }).events,
+    );
+    const s2 = applyEvents(
+      s1,
+      addEffect(s1, {
+        kind: 'bless',
+        label: 'Bless',
+        sourceId: 'c2',
+        targetIds: ['hero'],
+        concentration: true,
+        expires: { on: 'startOfTurn', actorId: 'c2', rounds: 10 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: true,
+      }).events,
+    );
+    const rng = createScriptedRng([3]);
+    expect(rollBlessBonus(s2, 'hero', rng)).toEqual({ bonus: 3, note: '+3 (Bless 1d4)' });
+    expect(() => rng.int(1, 4)).toThrow(/exhausted/i);
   });
 });

@@ -85,4 +85,34 @@ describe('ability checks and saves (SRD 5.2.1, D20 Tests)', () => {
     expect(result.total).toBe(7);
     expect(result.success).toBe(false);
   });
+
+  it('adds extraBonus to saves without altering auto-fail, mode, or exhaustion', () => {
+    const made = savingThrow(createScriptedRng([10]), {
+      bonus: 2,
+      dc: 15,
+      conditions: { ids: [], exhaustion: 1 },
+      ability: 'con',
+      extraBonus: 5,
+    });
+    expect(made).toMatchObject({
+      natural: 10,
+      modifier: 5,
+      total: 15,
+      success: true,
+      autoFail: false,
+    });
+    const failed = savingThrow(createScriptedRng([]), {
+      bonus: 5,
+      dc: 10,
+      conditions: { ids: ['paralyzed'], exhaustion: 0 },
+      ability: 'dex',
+      extraBonus: 4,
+    });
+    expect(failed).toMatchObject({
+      autoFail: true,
+      success: false,
+      total: null,
+      rolls: [],
+    });
+  });
 });

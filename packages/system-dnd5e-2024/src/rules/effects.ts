@@ -1,3 +1,4 @@
+import { roll, type Rng } from '@iron-scribe/dice';
 import type { CoreEvent, Fact, GameState, Resolution } from '@iron-scribe/engine-core';
 import { z } from 'zod';
 
@@ -222,4 +223,15 @@ export function clearRestEffects(state: GameState): Resolution {
         }
       : null,
   );
+}
+
+/** Rolls 1d4 once if `entityId` is blessed; multiple Bless sources do not stack. */
+export function rollBlessBonus(
+  state: GameState,
+  entityId: string,
+  rng: Rng,
+): { readonly bonus: number; readonly note: string | null } {
+  if (!hasEffect(state, entityId, 'bless')) return { bonus: 0, note: null };
+  const bonus = roll('1d4', rng).total;
+  return { bonus, note: `+${String(bonus)} (Bless 1d4)` };
 }

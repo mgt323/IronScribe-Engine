@@ -93,4 +93,27 @@ describe('attack rolls (SRD 5.2.1, Attack Rolls)', () => {
       natural: 11,
     });
   });
+
+  it('adds extraBonus to attack modifier without altering natural rolls or exhaustion', () => {
+    expect(roll([10], 2, 15, { extraBonus: 3 })).toMatchObject({
+      natural: 10,
+      modifier: 5,
+      total: 15,
+      hit: true,
+    });
+    expect(roll([1], 20, 5, { extraBonus: 4 })).toMatchObject({
+      natural: 1,
+      modifier: 24,
+      total: 25,
+      hit: false,
+      critical: false,
+    });
+    const tired: ConditionState = { ids: [], exhaustion: 1 };
+    expect(roll([10], 4, 15, { attacker: tired, extraBonus: 3 })).toMatchObject({
+      natural: 10,
+      modifier: 5,
+      total: 15,
+      hit: true,
+    });
+  });
 });
