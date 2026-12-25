@@ -1,5 +1,11 @@
 import { createScriptedLlmClient, type LlmClient } from '@iron-scribe/llm';
-import { loadCatalog, readConditions, readEncounter } from '@iron-scribe/system-dnd5e-2024';
+import {
+  buildDndUiView,
+  hiddenStealthDc,
+  loadCatalog,
+  readConditions,
+  readEncounter,
+} from '@iron-scribe/system-dnd5e-2024';
 import { describe, expect, it } from 'vitest';
 
 import { createCliSession, defaultAdventurerSheet } from './index.js';
@@ -122,9 +128,10 @@ describe('Stage 7C chain', () => {
     const wolf = engine.state.entities['wolf_1'];
     const dragon = engine.state.entities['adult_red_dragon_1'];
     expect(wolf?.proximity).toBe('engaged');
-    expect(wolf?.system['attitude']).toBe('hostile');
     expect(dragon?.proximity).toBe('nearby');
-    expect(dragon?.system['attitude']).toBe('neutral');
+    const ui = buildDndUiView(engine.state, 'hero', catalog);
+    expect(ui.engaged.find((entry) => entry.id === 'wolf_1')?.attitude).toBe('hostile');
+    expect(ui.nearby.find((entry) => entry.id === 'adult_red_dragon_1')?.attitude).toBe('neutral');
     expect(engine.menu('hero').targets.map((t) => t.entityId)).toEqual(['wolf_1']);
     expect(readEncounter(engine.state)).toBeNull();
 
@@ -134,8 +141,9 @@ describe('Stage 7C chain', () => {
     ).toBe(true);
     const heroHidden = engine.state.entities['hero'];
     if (!heroHidden) throw new Error('missing hero');
-    expect(typeof heroHidden.system['hiddenStealthDc']).toBe('number');
-    expect(heroHidden.system['hiddenStealthDc'] as number).toBeGreaterThan(15);
+    const stealthDc = hiddenStealthDc(heroHidden);
+    expect(stealthDc).not.toBeNull();
+    expect(stealthDc).toBeGreaterThan(15);
     expect(readConditions(heroHidden).ids).toContain('invisible');
 
     const preAttack = structuredClone(engine.state);
@@ -156,7 +164,7 @@ describe('Stage 7C chain', () => {
     expect(attack.facts.some((fact) => fact.key === 'attack')).toBe(true);
     const heroAfter = engine.state.entities['hero'];
     if (!heroAfter) throw new Error('missing hero');
-    expect(heroAfter.system['hiddenStealthDc'] ?? null).toBeNull();
+    expect(hiddenStealthDc(heroAfter)).toBeNull();
     expect(readConditions(heroAfter).ids).not.toContain('invisible');
 
     const postAttack = structuredClone(engine.state);

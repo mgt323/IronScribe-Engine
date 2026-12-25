@@ -59,6 +59,7 @@ export {
 } from './rules/death-saves.js';
 export { DEATH_SAVE_DC } from './rules/death-save-roll.js';
 export { expandMultiattack, expandMultiattackVariants } from './rules/multiattack.js';
+export { hiddenStealthDc } from './rules/hide.js';
 export { HydraState, readHydraState } from './rules/hydra.js';
 export { chooseNpcAction } from './rules/npc-policy.js';
 export { dndCanRest, hitDiceRemaining, readHitDiceUsed } from './rules/rest.js';

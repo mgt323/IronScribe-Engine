@@ -14,6 +14,8 @@ import {
   loadCatalog,
   monsterToEntity,
   readEncounter,
+  readHydraState,
+  readUsage,
 } from '@iron-scribe/system-dnd5e-2024';
 import { describe, expect, it } from 'vitest';
 
@@ -86,7 +88,9 @@ describe('one undo and one redo span the whole turn', () => {
       'd6=5 (needs 5+): recharged',
     );
     expect(result.facts.filter((f) => f.key === 'npc_attack')).toHaveLength(6); // three Rends before the hero, three after
-    expect(engine.state.entities['mon']?.system['usage']).toEqual({ expended: [], counts: {} });
+    const mon = engine.state.entities['mon'];
+    if (!mon) throw new Error('missing mon');
+    expect(readUsage(mon)).toEqual({ expended: [], counts: {} });
     const after = engine.state;
     orchestrator.undoTurn();
     expect(engine.state).toEqual(before);
@@ -111,7 +115,9 @@ describe('one undo and one redo span the whole turn', () => {
       text: 'Hydra grows 2 heads and regains 20 HP',
     });
     expect(engine.state.entities['mon']?.hp.current).toBe(120);
-    expect(engine.state.entities['mon']?.system['hydra']).toMatchObject({ heads: 6 });
+    const mon = engine.state.entities['mon'];
+    if (!mon) throw new Error('missing mon');
+    expect(readHydraState(mon)).toMatchObject({ heads: 6 });
     const after = engine.state;
     orchestrator.undoTurn();
     expect(engine.state).toEqual(before);

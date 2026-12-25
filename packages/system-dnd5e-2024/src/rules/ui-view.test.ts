@@ -1,4 +1,9 @@
-import { createInitialState, type Entity, type GameState } from '@iron-scribe/engine-core';
+import {
+  createInitialState,
+  type Entity,
+  type GameState,
+  type JsonValue,
+} from '@iron-scribe/engine-core';
 import { describe, expect, it } from 'vitest';
 
 import { loadCatalog } from '../catalog/catalog.js';
@@ -11,7 +16,10 @@ import { buildCombatView, buildDndUiView, buildSceneEntities } from './ui-view.j
 
 const catalog = loadCatalog();
 
-function makeState(entities: readonly Entity[], system: Record<string, unknown> = {}): GameState {
+function makeState(
+  entities: readonly Entity[],
+  system: Readonly<Record<string, JsonValue>> = {},
+): GameState {
   const base = createInitialState({ seed: 'ui-view' });
   return {
     ...base,
@@ -45,7 +53,7 @@ describe('buildSceneEntities and buildCombatView', () => {
         preparedSpells: ['bless'],
       }),
       'hero',
-      'Aria',
+      { name: 'Aria' },
     );
     const ally = makeMonster('ally_1', 'Scout', 'friendly');
     const nearbyFoe = makeMonster('wolf_1', 'Wolf', 'hostile', { proximity: 'nearby' });
@@ -64,7 +72,7 @@ describe('buildSceneEntities and buildCombatView', () => {
       clearsOnRest: true,
     });
     const effects = blessed.events.find((e) => e.type === 'state.systemDataSet')?.value;
-    const state = { ...base, system: { effects } };
+    const state = { ...base, system: effects !== undefined ? { effects } : {} };
 
     const scene = buildSceneEntities(state, catalog);
     expect(scene.engaged.map((e) => e.id)).toEqual(['hero', 'ally_1']);
@@ -100,7 +108,7 @@ describe('buildSceneEntities and buildCombatView', () => {
   });
 
   it('projects downed/dead actors, another actor turn, and both partial budgets', () => {
-    const hero = characterToEntity(sorcererSheet({ sorcererLevel: 1 }), 'hero', 'Aria');
+    const hero = characterToEntity(sorcererSheet({ sorcererLevel: 1 }), 'hero', { name: 'Aria' });
     const foe = makeMonster('gob_1', 'Goblin', 'hostile');
     const downedAlly = makeMonster('ally_down', 'Fallen Guard', 'friendly', {
       hp: { current: 0, max: 10 },
@@ -194,7 +202,7 @@ describe('buildDndUiView', () => {
         hpMax: 9,
       }),
       'hero',
-      'Lyra',
+      { name: 'Lyra' },
     );
     const state = makeState([rogue]);
     const view = buildDndUiView(state, 'hero', catalog);
@@ -235,7 +243,9 @@ describe('buildDndUiView', () => {
   });
 
   it('projects Sorcerer before/after Innate Sorcery, exhausted resources, and rest recovery', () => {
-    const hero = characterToEntity(sorcererSheet({ sorcererLevel: 1, hitDie: 6 }), 'hero', 'Kael');
+    const hero = characterToEntity(sorcererSheet({ sorcererLevel: 1, hitDie: 6 }), 'hero', {
+      name: 'Kael',
+    });
     const beforeState = makeState([hero]);
     const beforeView = buildDndUiView(beforeState, 'hero', catalog);
     expect(beforeView.sheet?.hitDie).toBe(6);
@@ -273,7 +283,7 @@ describe('buildDndUiView', () => {
         usage: { expended: [], counts: { 'feature:innate-sorcery': 1 } },
       },
     };
-    const activeState = makeState([spentHero], { effects });
+    const activeState = makeState([spentHero], effects !== undefined ? { effects } : {});
     const activeView = buildDndUiView(activeState, 'hero', catalog);
 
     expect(activeView.sheet?.spellcasting?.saveDc).toBe(14);
@@ -296,7 +306,7 @@ describe('buildDndUiView', () => {
   });
 
   it('projects stable, dying, dead, and monster actors and matches menu turnBudget', () => {
-    const hero = characterToEntity(sorcererSheet({ sorcererLevel: 1 }), 'hero', 'Kael');
+    const hero = characterToEntity(sorcererSheet({ sorcererLevel: 1 }), 'hero', { name: 'Kael' });
     const foe = makeMonster('gob_1', 'Goblin', 'hostile');
 
     // Stable 0 HP out of combat -> can rest
