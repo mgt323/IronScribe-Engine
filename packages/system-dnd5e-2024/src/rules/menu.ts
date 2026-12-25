@@ -231,6 +231,12 @@ export function buildMenu(state: GameState, actorId: string, catalog: Catalog): 
       ...spellEntries(actor, spells, targets.length > 0, standingTargets),
     ].filter(usableEntry);
     if (active && encounter) {
+      entries.push({
+        actionId: 'combat:dodge',
+        label: 'Dodge',
+        needsTarget: false,
+        cost: 'action',
+      });
       entries = entries.filter(
         (entry) => remainingThisTurn(entry, encounter) && legalOnMenu(entry, targets),
       );

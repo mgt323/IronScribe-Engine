@@ -12,10 +12,10 @@ import type { Catalog } from '../catalog/catalog.js';
 import type { Ability } from '../catalog/schema.js';
 import type { MonsterAction } from '../catalog/schema-monster.js';
 import { savingThrow } from './checks.js';
-import { readConditions, rollEffects } from './conditions.js';
+import { isIncapacitated, readConditions, rollEffects } from './conditions.js';
 import { readCreature } from './creature.js';
 import { dealDamage, entityOf } from './deal-damage.js';
-import { rollBlessBonus } from './effects.js';
+import { hasEffect, rollBlessBonus } from './effects.js';
 import { rollMonsterDamage, type DamagePart } from './damage.js';
 import { ABILITY_LABEL } from './modifiers.js';
 
@@ -68,11 +68,14 @@ export function resolveSaveEffect(
       conditions,
     }).autoFail;
     const bless = autoFail ? { bonus: 0, note: null } : rollBlessBonus(running, id, rng);
+    const dodgeAdvantage =
+      effect.ability === 'dex' && hasEffect(running, id, 'dodge') && !isIncapacitated(conditions);
     const result = savingThrow(rng, {
       bonus: readCreature(target, catalog).saveBonus(effect.ability),
       dc: effect.dc,
       conditions,
       ability: effect.ability,
+      ...(dodgeAdvantage ? { advantage: true } : {}),
       extraBonus: bless.bonus,
     });
     const label = `${id} ${ABILITY_LABEL[effect.ability]} save`;

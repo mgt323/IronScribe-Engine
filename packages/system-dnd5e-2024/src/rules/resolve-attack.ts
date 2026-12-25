@@ -13,10 +13,10 @@ import { readMonsterSnapshot } from '../catalog/spawn.js';
 import type { MonsterAction } from '../catalog/schema-monster.js';
 import { attackRoll, weaponAttackBonus } from './attack.js';
 import { readCharacter } from './character.js';
-import { readConditions } from './conditions.js';
+import { readConditions, isIncapacitated } from './conditions.js';
 import { readCreature } from './creature.js';
 import { dealDamage, entityOf } from './deal-damage.js';
-import { rollBlessBonus } from './effects.js';
+import { hasEffect, rollBlessBonus } from './effects.js';
 import { breakHideEvents } from './hide.js';
 import { sneakAttackApplies, sneakAttackEvents, sneakDiceFor } from './sneak-attack.js';
 import { rollMonsterDamage, rollWeaponDamage, type DamagePart } from './damage.js';
@@ -73,13 +73,17 @@ export function attackOnce(
   const defender = entityOf(state, defenderId);
   const defenderView = readCreature(defender, catalog);
 
+  const targetConditions = readConditions(defender);
+  const targetDodging =
+    hasEffect(state, defender.id, 'dodge') && !isIncapacitated(targetConditions);
   const bless = rollBlessBonus(state, attacker.id, rng);
   const result = attackRoll(rng, {
     bonus: pending.bonus,
     ac: defenderView.ac,
     attackKind: pending.attackKind,
     attacker: readConditions(attacker),
-    target: readConditions(defender),
+    target: targetConditions,
+    ...(targetDodging ? { disadvantage: true } : {}),
     extraBonus: bless.bonus,
   });
   const outcome = !result.hit ? 'miss' : result.critical ? 'critical hit' : 'hit';

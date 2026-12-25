@@ -15,6 +15,10 @@ import { monsterToEntity } from '../catalog/spawn.js';
 import { characterToEntity } from './character.js';
 import { readEncounter } from './combat.js';
 import { FRESH_DEATH_SAVES } from './death-saves.js';
+import { addEffect, hasEffect } from './effects.js';
+import { runDndProcedure } from './procedures.js';
+import { attackOnce } from './resolve-attack.js';
+import { resolveSaveEffect } from './resolve-save.js';
 import { createDnd5eSystem } from './system.js';
 import { clericSheet, sampleCharacter } from './testing/sample.js';
 
@@ -315,6 +319,7 @@ describe('action economy remaining budget (8B.04)', () => {
     expect(menu.actions.map((action) => action.actionId)).toEqual([
       'weapon:dagger',
       'spell:fire-bolt',
+      'combat:dodge',
       'combat:end-turn',
     ]);
     expect(menu.turnBudget).toEqual({ action: true, bonus: false, canEndTurn: true });
@@ -350,16 +355,29 @@ describe('action economy remaining budget (8B.04)', () => {
     const menu = menuOf(fight([rogue(), gob('goblin_1')]));
     expect(menu.actions.map((action) => action.actionId)).toEqual([
       'weapon:dagger',
+      'combat:dodge',
       'combat:end-turn',
     ]);
     expect(menu.turnBudget).toEqual({ action: true, bonus: false, canEndTurn: true });
   });
 
-  it('does not count a targeted attack with no legal target as a remaining choice', () => {
-    const menu = menuOf(fight([rogue(), downedAlly('goblin_1')]));
+  it('does not count a targeted attack with no legal target, but keeps Dodge as an Action', () => {
+    const engine = createEngine({
+      system,
+      initialState: fight([rogue(), downedAlly('goblin_1')]),
+    });
+    const menu = engine.menu('hero');
     expect(menu.targets).toEqual([]);
-    expect(menu.actions.map((action) => action.actionId)).toEqual(['combat:end-turn']);
-    expect(menu.turnBudget).toEqual({ action: false, bonus: false, canEndTurn: true });
+    expect(menu.actions.map((action) => action.actionId)).toEqual([
+      'combat:dodge',
+      'combat:end-turn',
+    ]);
+    expect(menu.turnBudget).toEqual({ action: true, bonus: false, canEndTurn: true });
+    perform(engine, 'combat:dodge');
+    expect(engine.menu('hero').actions.map((action) => action.actionId)).toEqual([
+      'combat:end-turn',
+    ]);
+    expect(system.turnEnd?.(engine.state, 'hero')).toEqual({ kind: 'advanceTurn' });
   });
 
   it('omits the budget on NPC, off-turn, out-of-combat, and incapacitated menus', () => {
@@ -603,5 +621,114 @@ describe('heal targets match usable spells this turn (8C.07)', () => {
     expect(system.availableActions(actionSpent, 'hero').targets.map((t) => t.entityId)).toEqual([
       'goblin_1',
     ]);
+  });
+});
+
+describe('Dodge action (8C.08)', () => {
+  const dodgeOn = (state: ReturnType<typeof fight>, actorId: string) =>
+    applyEvents(
+      state,
+      addEffect(state, {
+        kind: 'dodge',
+        label: 'Dodge',
+        sourceId: actorId,
+        targetIds: [actorId],
+        concentration: false,
+        expires: { on: 'startOfTurn', actorId, rounds: 1 },
+        clearsOnEncounterEnd: true,
+        clearsOnIncapacitated: true,
+        clearsOnRest: true,
+      }).events,
+    );
+
+  it('is omitted off-turn and resolves on-turn as a 1-round self effect', () => {
+    const offTurn = menuOf(fight([healer(10), gob('goblin_1')], { turnIndex: 1 }));
+    expect(offTurn.actions.some((a) => a.actionId === 'combat:dodge')).toBe(false);
+
+    const engine = createEngine({
+      system,
+      initialState: fight([healer(10), gob('goblin_1')]),
+    });
+    const commit = perform(engine, 'combat:dodge');
+    expect(commit.facts.some((f) => f.text.includes('Dodge'))).toBe(true);
+    expect(hasEffect(engine.state, 'hero', 'dodge')).toBe(true);
+    expect(readEncounter(engine.state)?.turnActionUsed).toBe(true);
+
+    // Advance goblin turn then round wrap -> expires at hero's next startOfTurn
+    engine.runProcedure('adv1', { kind: 'advanceTurn' });
+    engine.runProcedure('adv2', { kind: 'advanceTurn' });
+    expect(hasEffect(engine.state, 'hero', 'dodge')).toBe(true);
+    engine.runProcedure('next', { kind: 'advanceRound' });
+    expect(hasEffect(engine.state, 'hero', 'dodge')).toBe(false);
+  });
+
+  it('gives attackers Disadvantage and defender Advantage on DEX saves unless incapacitated', () => {
+    const state = dodgeOn(fight([healer(10), gob('goblin_1')]), 'hero');
+
+    // Attack against dodging hero: rolls [18, 4] -> picks lower (4) -> miss
+    const atk = attackOnce(
+      state,
+      state.entities['goblin_1']!,
+      {
+        bonus: 4,
+        attackKind: 'melee',
+        rollDamage: () => [{ type: 'slashing', amount: 5 }],
+      },
+      'hero',
+      createScriptedRng([18, 4]),
+      catalog,
+    );
+    expect(atk.facts[0]?.text).toContain('miss');
+
+    // Procedure DEX save: rolls [4, 17] -> picks higher (17) -> success
+    const procDex = runDndProcedure(
+      state,
+      { kind: 'save', actorId: 'hero', ability: 'dex', dc: 15 },
+      createScriptedRng([4, 17]),
+      catalog,
+    );
+    expect(procDex.facts[0]?.text).toContain('success');
+
+    // Procedure WIS save: normal roll (single die [4])
+    const procWis = runDndProcedure(
+      state,
+      { kind: 'save', actorId: 'hero', ability: 'wis', dc: 15 },
+      createScriptedRng([4]),
+      catalog,
+    );
+    expect(procWis.facts[0]?.text).toContain('failure');
+
+    // resolveSaveEffect DEX save: rolls [4, 17] -> picks higher (17) -> success
+    const areaDex = resolveSaveEffect(
+      state,
+      ['hero'],
+      { ability: 'dex', dc: 15, onSuccess: 'none', parts: [{ type: 'fire', amount: 6 }] },
+      createScriptedRng([4, 17]),
+      catalog,
+    );
+    expect(areaDex.facts[0]?.text).toContain('success');
+
+    // Incapacitated dodging creature does NOT get Disadvantage against attackers
+    const inc = applyEvents(state, [
+      {
+        type: 'entity.systemDataSet',
+        entityId: 'hero',
+        key: 'conditions',
+        value: { ids: ['incapacitated'], exhaustion: 0 },
+      },
+    ]);
+    const atkInc = attackOnce(
+      inc,
+      inc.entities['goblin_1']!,
+      {
+        bonus: 4,
+        attackKind: 'melee',
+        rollDamage: () => [{ type: 'slashing', amount: 1 }],
+      },
+      'hero',
+      createScriptedRng([15]),
+      catalog,
+    );
+    expect(atkInc.facts[0]?.text).toContain('hit');
   });
 });
