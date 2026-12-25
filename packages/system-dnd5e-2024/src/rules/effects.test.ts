@@ -14,7 +14,14 @@ import {
   hasEffect,
   readEffects,
 } from '../index.js';
-import { addEffect, dropConcentration } from './effects.js';
+import {
+  addEffect,
+  clearEncounterEndEffects,
+  clearIncapacitatedEffects,
+  clearRestEffects,
+  dropConcentration,
+  tickEffects,
+} from './effects.js';
 
 function makeActor(id: string, name = id): Entity {
   return {
@@ -271,5 +278,168 @@ describe('timed effects registry (8C.01)', () => {
     expect(readEffects(s2)).toEqual([]);
     expect(hasEffect(s2, 'ally', 'bless')).toBe(false);
     expect(concentratingEffect(s2, 'cleric')).toBeNull();
+  });
+});
+
+describe('effect expiry and cleanup policies (8C.02)', () => {
+  it('ticks only matching boundary and actorId, decrements 2 -> 1 -> removed, and emits expiry fact once', () => {
+    const base = makeState(makeActor('a', 'Alpha'), makeActor('b', 'Beta'));
+    const s1 = applyEvents(
+      base,
+      addEffect(base, {
+        kind: 'innate-sorcery',
+        label: 'Innate Sorcery',
+        sourceId: 'a',
+        targetIds: ['a'],
+        concentration: false,
+        expires: { on: 'startOfTurn', actorId: 'a', rounds: 2 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: true,
+      }).events,
+    );
+    const s2 = applyEvents(
+      s1,
+      addEffect(s1, {
+        kind: 'dodge',
+        label: 'Dodge',
+        sourceId: 'b',
+        targetIds: ['b'],
+        concentration: false,
+        expires: { on: 'endOfTurn', actorId: 'b', rounds: 1 },
+        clearsOnEncounterEnd: true,
+        clearsOnIncapacitated: true,
+        clearsOnRest: true,
+      }).events,
+    );
+
+    // Mismatched boundary/actor are no-ops with no event write.
+    expect(tickEffects(s2, 'endOfTurn', 'a')).toEqual({ events: [], facts: [] });
+    expect(tickEffects(s2, 'startOfTurn', 'b')).toEqual({ events: [], facts: [] });
+
+    // First matching tick: 2 -> 1, no expiry fact yet.
+    const t1 = tickEffects(s2, 'startOfTurn', 'a');
+    expect(t1.events).toHaveLength(1);
+    expect(t1.facts).toEqual([]);
+    const s3 = applyEvents(s2, t1.events);
+    expect(readEffects(s3).find((e) => e.sourceId === 'a')?.expires.rounds).toBe(1);
+    expect(readEffects(s3).find((e) => e.sourceId === 'b')?.expires.rounds).toBe(1);
+
+    // Second matching tick: 1 -> removed, expiry fact emitted once.
+    const t2 = tickEffects(s3, 'startOfTurn', 'a');
+    expect(t2.events).toHaveLength(1);
+    expect(t2.facts).toHaveLength(1);
+    expect(t2.facts[0]?.key).toBe('effect');
+    expect(t2.facts[0]?.text).toContain('Innate Sorcery');
+    const s4 = applyEvents(s3, t2.events);
+    expect(hasEffect(s4, 'a', 'innate-sorcery')).toBe(false);
+    expect(readEffects(s4).every((e) => e.expires.rounds >= 1)).toBe(true);
+
+    // Ticking again is a no-op.
+    expect(tickEffects(s4, 'startOfTurn', 'a')).toEqual({ events: [], facts: [] });
+  });
+
+  it('clears incapacitated effects (owned Concentration or flagged target) without wiping another caster Bless', () => {
+    const base = makeState(makeActor('c1', 'Cleric One'), makeActor('c2', 'Cleric Two'));
+    const s1 = applyEvents(
+      base,
+      addEffect(base, {
+        kind: 'bless',
+        label: 'Bless',
+        sourceId: 'c1',
+        targetIds: ['c1', 'c2'],
+        concentration: true,
+        expires: { on: 'startOfTurn', actorId: 'c1', rounds: 10 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: true,
+      }).events,
+    );
+    const s2 = applyEvents(
+      s1,
+      addEffect(s1, {
+        kind: 'bless',
+        label: 'Bless',
+        sourceId: 'c2',
+        targetIds: ['c1', 'c2'],
+        concentration: true,
+        expires: { on: 'startOfTurn', actorId: 'c2', rounds: 10 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: true,
+      }).events,
+    );
+    const s3 = applyEvents(
+      s2,
+      addEffect(s2, {
+        kind: 'dodge',
+        label: 'Dodge',
+        sourceId: 'c1',
+        targetIds: ['c1'],
+        concentration: false,
+        expires: { on: 'startOfTurn', actorId: 'c1', rounds: 1 },
+        clearsOnEncounterEnd: true,
+        clearsOnIncapacitated: true,
+        clearsOnRest: true,
+      }).events,
+    );
+
+    const cleared = clearIncapacitatedEffects(s3, 'c1', 'incapacitated');
+    expect(cleared.events).toHaveLength(1);
+    expect(cleared.facts.some((f) => f.key === 'concentration')).toBe(true);
+    expect(cleared.facts.some((f) => f.key === 'effect' && f.text.includes('Dodge'))).toBe(true);
+
+    const s4 = applyEvents(s3, cleared.events);
+    expect(readEffects(s4).map((e) => e.id)).toEqual(['eff:bless:c2:1']);
+
+    // Nothing else to clear for c1.
+    expect(clearIncapacitatedEffects(s4, 'c1', 'incapacitated')).toEqual({
+      events: [],
+      facts: [],
+    });
+  });
+
+  it('clears only flagged effects on encounter end and rest', () => {
+    const base = makeState(makeActor('hero', 'Hero'));
+    const s1 = applyEvents(
+      base,
+      addEffect(base, {
+        kind: 'dodge',
+        label: 'Dodge',
+        sourceId: 'hero',
+        targetIds: ['hero'],
+        concentration: false,
+        expires: { on: 'startOfTurn', actorId: 'hero', rounds: 1 },
+        clearsOnEncounterEnd: true,
+        clearsOnIncapacitated: true,
+        clearsOnRest: true,
+      }).events,
+    );
+    const s2 = applyEvents(
+      s1,
+      addEffect(s1, {
+        kind: 'innate-sorcery',
+        label: 'Innate Sorcery',
+        sourceId: 'hero',
+        targetIds: ['hero'],
+        concentration: false,
+        expires: { on: 'startOfTurn', actorId: 'hero', rounds: 10 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: true,
+      }).events,
+    );
+
+    const enc = clearEncounterEndEffects(s2);
+    expect(enc.events).toHaveLength(1);
+    const s3 = applyEvents(s2, enc.events);
+    expect(readEffects(s3).map((e) => e.kind)).toEqual(['innate-sorcery']);
+    expect(clearEncounterEndEffects(s3)).toEqual({ events: [], facts: [] });
+
+    const rest = clearRestEffects(s3);
+    expect(rest.events).toHaveLength(1);
+    const s4 = applyEvents(s3, rest.events);
+    expect(readEffects(s4)).toEqual([]);
+    expect(clearRestEffects(s4)).toEqual({ events: [], facts: [] });
   });
 });

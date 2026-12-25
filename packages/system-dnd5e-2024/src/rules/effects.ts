@@ -125,3 +125,101 @@ export function addEffect(state: GameState, input: NewTimedEffect): Resolution {
   const next = [...base, entry];
   return { events: [writeEffectsEvent(next)], facts };
 }
+
+/** Decrements matching effects by one round; removes entries reaching 0. */
+export function tickEffects(
+  state: GameState,
+  boundary: EffectBoundary,
+  actorId: string,
+): Resolution {
+  const current = readEffects(state);
+  if (current.length === 0) return { events: [], facts: [] };
+  const next: TimedEffect[] = [];
+  const facts: Fact[] = [];
+  let changed = false;
+  for (const effect of current) {
+    if (effect.expires.on !== boundary || effect.expires.actorId !== actorId) {
+      next.push(effect);
+      continue;
+    }
+    changed = true;
+    const remaining = effect.expires.rounds - 1;
+    if (remaining <= 0) {
+      facts.push({
+        key: 'effect',
+        text: `${actorLabel(state, effect.sourceId)}'s ${effect.label} ends`,
+      });
+    } else {
+      next.push({ ...effect, expires: { ...effect.expires, rounds: remaining } });
+    }
+  }
+  if (!changed) return { events: [], facts: [] };
+  return { events: [writeEffectsEvent(next)], facts };
+}
+
+function clearByPredicate(
+  state: GameState,
+  shouldRemove: (effect: TimedEffect) => Fact | null,
+): Resolution {
+  const current = readEffects(state);
+  if (current.length === 0) return { events: [], facts: [] };
+  const next: TimedEffect[] = [];
+  const facts: Fact[] = [];
+  for (const effect of current) {
+    const fact = shouldRemove(effect);
+    if (fact !== null) {
+      facts.push(fact);
+    } else {
+      next.push(effect);
+    }
+  }
+  if (facts.length === 0) return { events: [], facts: [] };
+  return { events: [writeEffectsEvent(next)], facts };
+}
+
+/** Clears Concentration owned by `actorId` and flagged effects targeting `actorId`. */
+export function clearIncapacitatedEffects(
+  state: GameState,
+  actorId: string,
+  reason = 'incapacitated',
+): Resolution {
+  return clearByPredicate(state, (effect) => {
+    if (effect.concentration && effect.sourceId === actorId) {
+      return {
+        key: 'concentration',
+        text: `${actorLabel(state, actorId)} loses Concentration on ${effect.label} (${reason})`,
+      };
+    }
+    if (effect.clearsOnIncapacitated && effect.targetIds.includes(actorId)) {
+      return {
+        key: 'effect',
+        text: `${actorLabel(state, actorId)}'s ${effect.label} ends (${reason})`,
+      };
+    }
+    return null;
+  });
+}
+
+/** Clears effects flagged `clearsOnEncounterEnd`. */
+export function clearEncounterEndEffects(state: GameState): Resolution {
+  return clearByPredicate(state, (effect) =>
+    effect.clearsOnEncounterEnd
+      ? {
+          key: 'effect',
+          text: `${actorLabel(state, effect.sourceId)}'s ${effect.label} ends`,
+        }
+      : null,
+  );
+}
+
+/** Clears effects flagged `clearsOnRest` (helper for Stage 8D). */
+export function clearRestEffects(state: GameState): Resolution {
+  return clearByPredicate(state, (effect) =>
+    effect.clearsOnRest
+      ? {
+          key: 'effect',
+          text: `${actorLabel(state, effect.sourceId)}'s ${effect.label} ends`,
+        }
+      : null,
+  );
+}
