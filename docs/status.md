@@ -415,3 +415,34 @@ Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-
   - `eval:7b -- --provider oracle`: **PASS 100%** (26/26 counted, 0 skipped, 0 invariant violations)
   - `eval:7c -- --provider oracle`: **PASS 100%** (33/33 counted, 0 skipped, 0 invariant violations)
 - Still open after 8D: UI boundary / `lastTargetId` undo sync (8E), deferred P1-7 mechanics, cover/obscurement
+
+## Stage 8E notes (Web-UI boundary contract & Stage 8 eval gate)
+
+Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-ui-boundary.md). **Stage 8 Done (8A–8E complete).**
+
+- Orchestrator (`packages/orchestrator`):
+  - `Orchestrator.pendingClarification: TurnClarification | null` exposes resumable ambiguous-spawn progress (`PendingSpawn.clarification`), cleared on fresh input, direct command, `/undo`, and `/redo`
+  - `HistoryEntry` captures `lastTargetBefore` / `lastTargetAfter`; `performBound` resolves the rebound target against the live menu only on success, and `undoTurn()`, `redoTurn()`, and both rollback `catch` blocks restore `lastTargetId`
+  - `Orchestrator.exportSession(seed)` emits `SessionSnapshot` (`version: 1`, `seed`, `actorId`, `commits`, `logs`, `lastTargetId`) without raw state, RNG cursor, pending state, history stacks, or credentials
+  - `hydrateOrchestrator({ system, llm, snapshot })` checks `version === 1` before `SessionSnapshotEnvelope.parse`, replays `commits` from `createInitialState({ seed })` via `engine.restore({ commits, redo: [] })`, verifies `actorId` exists, runs `system.availableActions` sanity check, seeds `logs` and `lastTargetId` (clearing stale targets to `null`), and starts a fresh undo/redo boundary
+- D&D UI view (`packages/system-dnd5e-2024`):
+  - `buildDndUiView(state, actorId, catalog): DndUiView` (`ui-view.ts`, `ui-sheet.ts`) projects `{ combat, canShortRest, canLongRest, engaged, nearby, sheet }`, including `turnBudget`, separated `effects` vs `concentratingOn`, Hit Dice, all 6 saves, all 18 skills, effective spell DC (including Innate Sorcery `+1`), and `feature:innate-sorcery` uses; `hiddenStealthDc` is exported from `src/index.ts`
+- CLI (`apps/cli`):
+  - `formatCharacterSheet` and `formatSceneStatus` render exclusively from `buildDndUiView(...)`, `engine.menu(actorId)`, and `pendingClarification`, with zero raw `entity.system[...]` reads in `apps/cli/src/` and `bin/play.mjs::confirmHero` using a throwaway `createCliSession` preview
+  - `/save <path>` writes `{ snapshot, characterName, backstory, archetype }` and refuses before opening the file when `pendingClarification !== null`; `hydrateCliSession` and `/load <path>` atomically replace session state behind `CliSession` getters with a fresh undo boundary
+- Verification (2026-12-25):
+  - `pnpm check`: **PASS** — 70 test files, 613 tests
+  - `pnpm --filter @iron-scribe/cli build`: **PASS**
+  - Oracle gates:
+    - `eval:7a -- --provider oracle`: **PASS 100%** (25/25, 0 skipped, 0 invariant violations)
+    - `eval:7b -- --provider oracle`: **PASS 100%** (26/26, 0 skipped, 0 invariant violations)
+    - `eval:7c -- --provider oracle`: **PASS 100%** (33/33, 0 skipped, 0 invariant violations)
+    - `eval:8 -- --provider oracle`: **PASS 100%** (20/20 across `hardening`, `action-economy`, `effects`, `rest`, `boundary`; 0 skipped, 0 invariant violations)
+  - Live `eval:8` (2026-12-25, `koboldcpp/gemma-4-26B-A4B-it-qat-uncensored-heretic-UDmerge-Q4_K_XXL`, `http://127.0.0.1:5001`, seed `eval8`, 3 runs, gitignored artifacts `apps/cli/eval-stage8.jsonl` / `apps/cli/eval-stage8.json`):
+    - **PASS 100%** (60/60 runs, 0 skipped, 0 invariant violations, 0 schema errors, 0 repairs/turn)
+    - Behavior: `target` 100% (42/42), `action` 100% (63/63), `action-economy-midturn-restraint` 100% (3/3); soft narration probes: `outcome` 97.2% (35/36), `hurt` 88.2% (15/17), `attackers` 100% (17/17), `noMechanics` 100% (63/63), `spellShown` 100% (39/39), `innerState` 100% (63/63), `grounding` 39.7% (25/63)
+    - Latency: p50 3481 ms, p95 3743 ms per turn (2.83 calls/turn, 2225 tokens/turn)
+  - Live `eval:7c` regression check (2026-12-25, same model `koboldcpp/gemma-4-26B-A4B-it-qat-uncensored-heretic-UDmerge-Q4_K_XXL`, seed `eval7c`, 3 runs, gitignored artifacts `apps/cli/eval-stage7c-8e.jsonl` / `apps/cli/eval-stage7c-8e.json`):
+    - **PASS 100%** (95/95 counted, 4 skipped: `narr-unspawned-creature-ignored` ×3 and `hide-spotted-by-passive-perception` ×1; 0 invariant violations, 0 schema errors, 0.02 repairs/turn)
+    - Comparison vs post-audit baseline (same model): `spawn kinds/counts` 100% (15/15) vs 100%; `spawn attitude` 100% (18/18) vs 100%; `engaged vs nearby` 100% (6/6) vs 100%; restraint (`does not spawn / act`) 83.3% (15/18) vs 83.3% (15/18); `Hide as a Stealth check` 100% (20/20) vs 100%; `target` 100% (24/24) vs 100%. Soft narration: `grounding` 90.3% (204/226) vs 100%, `outcome` 64.9% (85/131) vs 60.4%, `hurt` 90.5% (124/137) vs 88.5%, `attackers` 99.3% (136/137) vs 100%, `nearbyAbsent` 63.3% (38/60) vs 66.7%, `hideTruth` 92% (46/50) vs 88.5%, `hideShown` 100% (22/22) vs 100%. Latency: p50 3083 ms, p95 3829 ms vs 2.9 s / 3.5 s
+- Still open after Stage 8: Stage 9 Web UI, deferred P1-7 mechanics, cover/obscurement
