@@ -21,31 +21,32 @@ import { isSupportedSaveAction } from './resolve-save.js';
 import { castableSpells, SPELL_PREFIX, spellMaxTargets } from './spell-data.js';
 import { isActionAvailable } from './usage.js';
 
+function isAlly(entity: Entity): boolean {
+  return entity.system['character'] !== undefined || entity.system['attitude'] === 'friendly';
+}
+
 function isDownedLivingAlly(entity: Entity): boolean {
-  return (
-    entity.hp.current === 0 &&
-    !isDead(entity) &&
-    (entity.system['character'] !== undefined || entity.system['attitude'] === 'friendly')
-  );
+  return entity.hp.current === 0 && !isDead(entity) && isAlly(entity);
 }
 
 function targetsOf(
   state: GameState,
   actorId: string,
   includeDownedAllies: boolean,
+  includeSelf = false,
 ): ActionMenu['targets'] {
-  return state.spawnOrder
-    .filter((id) => {
-      if (id === actorId) return false;
-      const entity = state.entities[id];
-      if (entity?.proximity !== 'engaged') return false;
-      return entity.hp.current > 0 || (includeDownedAllies && isDownedLivingAlly(entity));
-    })
-    .map((id, index) => ({
-      alias: `T${String(index + 1)}`,
-      entityId: id,
-      label: state.entities[id]?.name ?? id,
-    }));
+  const others = state.spawnOrder.filter((id) => {
+    if (id === actorId) return false;
+    const entity = state.entities[id];
+    if (entity?.proximity !== 'engaged') return false;
+    return entity.hp.current > 0 || (includeDownedAllies && isDownedLivingAlly(entity));
+  });
+  const ids = includeSelf ? [...others, actorId] : others;
+  return ids.map((id, index) => ({
+    alias: `T${String(index + 1)}`,
+    entityId: id,
+    label: state.entities[id]?.name ?? id,
+  }));
 }
 
 type Entry = Pick<
@@ -137,10 +138,24 @@ function spellEntries(
   spells: readonly Spell[],
   hasOthers: boolean,
   standingTargets?: readonly string[],
+  blessTargets?: readonly string[],
+  healTargets?: readonly string[],
 ): Entry[] {
   return spells.flatMap((spell): Entry[] => {
     const id = `${SPELL_PREFIX}${spell.id}`;
     const cost = spellCost(spell.castingTime);
+    if (spell.id === 'bless') {
+      return [
+        {
+          actionId: id,
+          label: spell.name,
+          needsTarget: true,
+          maxTargets: spellMaxTargets(spell),
+          cost,
+          ...(blessTargets !== undefined ? { validTargets: blessTargets } : {}),
+        },
+      ];
+    }
     if (spell.heal === null) {
       return [
         {
@@ -163,7 +178,13 @@ function spellEntries(
       });
     }
     if (hasOthers) {
-      entries.push({ actionId: id, label: spell.name, needsTarget: true, cost });
+      entries.push({
+        actionId: id,
+        label: spell.name,
+        needsTarget: true,
+        cost,
+        ...(healTargets !== undefined ? { validTargets: healTargets } : {}),
+      });
     }
     return entries;
   });
@@ -215,7 +236,8 @@ export function buildMenu(state: GameState, actorId: string, catalog: Catalog): 
         )
       : rawSpells;
   const hasHeal = canAct && spells.some((spell) => spell.heal !== null);
-  const targets = targetsOf(state, actorId, hasHeal);
+  const hasBless = canAct && spells.some((spell) => spell.id === 'bless');
+  const targets = targetsOf(state, actorId, hasHeal, hasBless);
   if (!canAct) {
     return { actions: [], targets };
   }
@@ -223,13 +245,24 @@ export function buildMenu(state: GameState, actorId: string, catalog: Catalog): 
     return { actions: [], targets };
   }
   if (actor.system['character'] !== undefined) {
-    const standing = targets
+    const others = targets.filter((t) => t.entityId !== actorId);
+    const standing = others
       .filter((t) => (state.entities[t.entityId]?.hp.current ?? 0) > 0)
       .map((t) => t.alias);
     const standingTargets = standing.length < targets.length ? standing : undefined;
+    const healTargets = hasBless ? others.map((t) => t.alias) : undefined;
+    const blessTargets = hasBless
+      ? targets
+          .filter((t) => {
+            if (t.entityId === actorId) return true;
+            const ent = state.entities[t.entityId];
+            return ent !== undefined && ent.hp.current > 0 && isAlly(ent);
+          })
+          .map((t) => t.alias)
+      : undefined;
     let entries = [
       ...weaponEntries(actor, catalog, standingTargets),
-      ...spellEntries(actor, spells, targets.length > 0, standingTargets),
+      ...spellEntries(actor, spells, others.length > 0, standingTargets, blessTargets, healTargets),
       ...featureEntries(state, actor),
     ].filter(usableEntry);
     if (active && encounter) {

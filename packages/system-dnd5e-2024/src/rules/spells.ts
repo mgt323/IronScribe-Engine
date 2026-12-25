@@ -16,7 +16,7 @@ import { readCharacter, type Character } from './character.js';
 import { dealDamage, entityOf } from './deal-damage.js';
 import { rollDice, type DamagePart } from './damage.js';
 import { healEvents } from './death-saves.js';
-import { hasEffect } from './effects.js';
+import { addEffect, hasEffect } from './effects.js';
 import { breakHideEvents } from './hide.js';
 import { attackOnce } from './resolve-attack.js';
 import { resolveSaveEffect } from './resolve-save.js';
@@ -140,7 +140,20 @@ export function resolveSpell(
 
   const innateSorcery = hasEffect(state, caster.id, 'innate-sorcery');
   let part: Resolution;
-  if (spell.heal !== null) {
+  if (spell.id === 'bless') {
+    const distinctIds = [...new Set(targetIds)];
+    part = addEffect(state, {
+      kind: 'bless',
+      label: spell.name,
+      sourceId: caster.id,
+      targetIds: distinctIds,
+      concentration: true,
+      expires: { on: 'startOfTurn', actorId: caster.id, rounds: 10 },
+      clearsOnEncounterEnd: false,
+      clearsOnIncapacitated: false,
+      clearsOnRest: true,
+    });
+  } else if (spell.heal !== null) {
     part = resolveHeal(state, spell, sheet, entityOf(state, first), rng);
   } else if (spell.resolution === 'attack' && spell.attack !== null) {
     part = attackOnce(
