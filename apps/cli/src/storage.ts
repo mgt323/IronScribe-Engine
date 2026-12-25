@@ -106,15 +106,14 @@ export const HELP = `Commands:
 `;
 
 export function saveSession(session: CliSession, path: string): void {
-  const { engine, logs } = session.orchestrator;
+  if (session.orchestrator.pendingClarification !== null) {
+    throw new Error('Cannot save while a spawn clarification is pending.');
+  }
   const body = {
-    seed: session.seed,
-    actorId: session.actorId,
+    snapshot: session.orchestrator.exportSession(session.seed),
     characterName: session.characterName,
     backstory: session.backstory,
-    state: engine.state,
-    commits: engine.commits,
-    logs,
+    archetype: session.archetype,
   };
   writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`);
 }

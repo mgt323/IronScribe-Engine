@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -231,11 +231,32 @@ describe('cli play', () => {
     const dir = mkdtempSync(join(tmpdir(), 'iron-scribe-'));
     const path = join(dir, 'save.json');
     try {
+      // Refuses to save while pendingClarification is active, preserving existing file, redo, and question.
+      const sentinel = '{"existing":true}\n';
+      writeFileSync(path, sentinel);
+      await handleCliLine(session, `/save ${path}`, out);
+      expect(out.text()).toContain('pending');
+      expect(readFileSync(path, 'utf8')).toBe(sentinel);
+      expect(session.orchestrator.canRedoTurn).toBe(true);
+      expect(session.orchestrator.pendingClarification).not.toBeNull();
+
+      // /redo clears pending clarification and restores wolf_1; /save now succeeds.
+      await handleCliLine(session, '/redo', out);
+      expect(session.orchestrator.pendingClarification).toBeNull();
       await handleCliLine(session, `/save ${path}`, out);
       const saved = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
       expect(Object.keys(saved).sort()).toEqual(
-        ['actorId', 'backstory', 'characterName', 'commits', 'logs', 'seed', 'state'].sort(),
+        ['archetype', 'backstory', 'characterName', 'snapshot'].sort(),
       );
+      expect(saved['characterName']).toBe('Nyx');
+      expect(saved['backstory']).toBeNull();
+      expect(saved['archetype']).toBe('rogue');
+      const snapshot = saved['snapshot'] as Record<string, unknown>;
+      expect(Object.keys(snapshot).sort()).toEqual(
+        ['actorId', 'commits', 'lastTargetId', 'logs', 'seed', 'version'].sort(),
+      );
+      expect(snapshot['version']).toBe(1);
+      expect(snapshot['seed']).toBe('redo');
       expect(JSON.stringify(saved)).not.toMatch(/apiKey|GEMINI|sk-/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
