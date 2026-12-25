@@ -13,4 +13,10 @@ export {
   formatSceneStatus,
   suggestCharacterIdentity,
 } from './setup.js';
-export { createCliSession, handleCliLine, type CliSession, type LineWriter } from './session.js';
+export {
+  createCliSession,
+  handleCliLine,
+  hydrateCliSession,
+  type CliSession,
+  type LineWriter,
+} from './session.js';

@@ -1,16 +1,23 @@
 import { createEngine, createInitialState, type RuleSystem } from '@iron-scribe/engine-core';
 import type { LlmClient } from '@iron-scribe/llm';
-import { createOrchestrator, type Orchestrator, type TurnResult } from '@iron-scribe/orchestrator';
+import {
+  createOrchestrator,
+  hydrateOrchestrator,
+  type Orchestrator,
+  type TurnResult,
+} from '@iron-scribe/orchestrator';
 import {
   Character as CharacterSheet,
   characterToEntity,
   createDnd5eSystem,
+  readCharacter,
   validateCharacterSpells,
   type Catalog,
   type Character,
 } from '@iron-scribe/system-dnd5e-2024';
+import { z } from 'zod';
 
-import type { Archetype } from './archetypes.js';
+import { ARCHETYPES, type Archetype } from './archetypes.js';
 import { formatCharacterSheet, formatSceneStatus } from './setup.js';
 import { HELP, parseAct, parseRest, parseSpawn, printLog, saveSession } from './storage.js';
 
@@ -64,6 +71,50 @@ export function createCliSession(options: {
       llm: options.llm,
       actorId: 'hero',
     }),
+  };
+}
+
+const CliSaveEnvelope = z.object({
+  snapshot: z.unknown(),
+  characterName: z.string(),
+  backstory: z.string().nullable(),
+  archetype: z.enum(ARCHETYPES),
+});
+
+const SnapshotSeedEnvelope = z.object({
+  seed: z.union([z.string(), z.number()]),
+});
+
+/** Reconstructs a CLI session from a parsed save file without respawning the hero. */
+export function hydrateCliSession(options: {
+  snapshot: unknown;
+  llm: LlmClient;
+  catalog: Catalog;
+}): CliSession {
+  const parsed = CliSaveEnvelope.parse(options.snapshot);
+  const system = createDnd5eSystem({ catalog: options.catalog });
+  const orchestrator = hydrateOrchestrator({
+    system,
+    llm: options.llm,
+    snapshot: parsed.snapshot,
+  });
+  if (orchestrator.actorId !== 'hero') {
+    throw new Error(`Invalid CLI save actorId: ${orchestrator.actorId}`);
+  }
+  const hero = orchestrator.engine.state.entities['hero'];
+  if (!hero) throw new Error('Missing hero entity after replay');
+  const sheet = readCharacter(hero);
+  validateCharacterSpells(sheet, options.catalog);
+  const { seed } = SnapshotSeedEnvelope.parse(parsed.snapshot);
+  return {
+    seed,
+    actorId: 'hero',
+    characterName: parsed.characterName,
+    backstory: parsed.backstory,
+    archetype: parsed.archetype,
+    catalog: options.catalog,
+    system,
+    orchestrator,
   };
 }
 
@@ -126,7 +177,6 @@ export async function handleCliLine(
     }
     const [command, ...restParts] = trimmed.split(/\s+/);
     const rest = restParts.join(' ');
-    const hero = session.orchestrator.engine.state.entities[session.actorId];
     switch (command) {
       case '/status':
       case '/scene':

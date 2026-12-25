@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createScriptedLlmClient, toFlatJsonSchema } from '@iron-scribe/llm';
 import {
   PROJECT_DEFAULT_CHECK_DC,
+  buildDndUiView,
   loadCatalog,
   proficiencyBonus,
   readConditions,
@@ -19,6 +20,7 @@ import {
   defaultSorcererSheet,
   formatCharacterSheet,
   handleCliLine,
+  hydrateCliSession,
   suggestCharacterIdentity,
   type LineWriter,
 } from './index.js';
@@ -388,5 +390,119 @@ describe('cli play', () => {
     await handleCliLine(session, '/status', statusRedone);
     expect(statusRedone.text()).toContain('Budget: Action');
     expect(statusRedone.text()).toContain('Innate Sorcery (10r)');
+  });
+
+  it('hydrates a saved CLI session through JSON without respawning the hero or calling the LLM', async () => {
+    const catalog = loadCatalog();
+    const origLlm = createScriptedLlmClient([{ text: 'A rat.' }, { text: 'Bolt.' }]);
+    const session = createCliSession({
+      seed: '0077',
+      character: defaultSorcererSheet(),
+      characterName: 'Kael',
+      backstory: 'Storm-touched.',
+      archetype: 'sorcerer',
+      llm: origLlm,
+      catalog,
+    });
+    const out = writer();
+    await handleCliLine(session, '/spawn rat 1 hostile', out);
+    const fireBolt = session.orchestrator.engine
+      .menu('hero')
+      .actions.find((a) => a.label === 'Fire Bolt');
+    if (!fireBolt) throw new Error('missing Fire Bolt');
+    await handleCliLine(session, `/act ${fireBolt.alias} T1`, out);
+
+    const dir = mkdtempSync(join(tmpdir(), 'iron-scribe-hydrate-'));
+    const path = join(dir, 'save.json');
+    try {
+      await handleCliLine(session, `/save ${path}`, out);
+      const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+
+      let calls = 0;
+      const countingLlm = {
+        generateObject: () => {
+          calls += 1;
+          return Promise.reject(new Error('unexpected LLM call'));
+        },
+        generateText: () => {
+          calls += 1;
+          return Promise.reject(new Error('unexpected LLM call'));
+        },
+        async *streamText() {
+          calls += 1;
+          await Promise.resolve();
+          yield* [];
+        },
+      };
+
+      const hydrated = hydrateCliSession({ snapshot: parsed, llm: countingLlm, catalog });
+      expect(calls).toBe(0);
+      expect(hydrated.seed).toBe('0077');
+      expect(hydrated.actorId).toBe('hero');
+      expect(hydrated.characterName).toBe('Kael');
+      expect(hydrated.backstory).toBe('Storm-touched.');
+      expect(hydrated.archetype).toBe('sorcerer');
+      expect(hydrated.orchestrator.engine.commits).toEqual(session.orchestrator.engine.commits);
+      expect(hydrated.orchestrator.engine.state).toEqual(session.orchestrator.engine.state);
+      expect(hydrated.orchestrator.logs).toEqual(session.orchestrator.logs);
+      expect(hydrated.orchestrator.exportSession(hydrated.seed).lastTargetId).toBe('rat_1');
+      expect(hydrated.orchestrator.engine.menu('hero')).toEqual(
+        session.orchestrator.engine.menu('hero'),
+      );
+      expect(buildDndUiView(hydrated.orchestrator.engine.state, 'hero', catalog)).toEqual(
+        buildDndUiView(session.orchestrator.engine.state, 'hero', catalog),
+      );
+
+      // Rejects malformed CLI metadata
+      expect(() =>
+        hydrateCliSession({
+          snapshot: { ...(parsed as object), archetype: 'paladin' },
+          llm: countingLlm,
+          catalog,
+        }),
+      ).toThrow();
+      expect(() =>
+        hydrateCliSession({
+          snapshot: { ...(parsed as object), characterName: 123 },
+          llm: countingLlm,
+          catalog,
+        }),
+      ).toThrow();
+
+      // Rejects non-hero actorId
+      const snapObj = (parsed as { snapshot: Record<string, unknown> }).snapshot;
+      expect(() =>
+        hydrateCliSession({
+          snapshot: {
+            ...(parsed as object),
+            snapshot: { ...snapObj, actorId: 'not-hero' },
+          },
+          llm: countingLlm,
+          catalog,
+        }),
+      ).toThrow();
+
+      // Rejects corrupt replayed character data
+      const rawCommits = structuredClone(
+        (snapObj['commits'] ?? []) as {
+          events: { entity?: { system?: Record<string, unknown> } }[];
+        }[],
+      );
+      if (rawCommits[0]?.events[0]?.entity?.system) {
+        rawCommits[0].events[0].entity.system['character'] = { bad: true };
+      }
+      expect(() =>
+        hydrateCliSession({
+          snapshot: {
+            ...(parsed as object),
+            snapshot: { ...snapObj, commits: rawCommits },
+          },
+          llm: countingLlm,
+          catalog,
+        }),
+      ).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
