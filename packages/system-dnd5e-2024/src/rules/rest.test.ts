@@ -1,6 +1,9 @@
+import { createScriptedRng } from '@iron-scribe/dice';
 import {
   applyEvents,
+  createEngine,
   createInitialState,
+  EngineError,
   type Entity,
   type GameState,
 } from '@iron-scribe/engine-core';
@@ -9,11 +12,19 @@ import { describe, expect, it } from 'vitest';
 import { loadCatalog } from '../catalog/catalog.js';
 import { monsterToEntity } from '../catalog/spawn.js';
 import { Character, characterToEntity, readCharacter } from './character.js';
-import { FRESH_DEATH_SAVES } from './death-saves.js';
+import { readConditions } from './conditions.js';
+import { FRESH_DEATH_SAVES, readDeathSaves } from './death-saves.js';
+import { addEffect, hasEffect, readEffects } from './effects.js';
+import { INNATE_SORCERY_ID } from './features.js';
+import { runDndProcedure } from './procedures.js';
 import { dndCanRest, hitDiceRemaining, readHitDiceUsed } from './rest.js';
+import { readSlotsUsed } from './spell-data.js';
+import { createDnd5eSystem } from './system.js';
 import { sampleCharacter } from './testing/sample.js';
+import { readUsage } from './usage.js';
 
 const catalog = loadCatalog();
+const system = createDnd5eSystem({ catalog });
 const goblin = catalog.monsters.get('goblin-warrior');
 if (!goblin) throw new Error('missing goblin');
 
@@ -137,5 +148,317 @@ describe('spent Hit Dice and rest eligibility (8D.02)', () => {
       order: [{ entityId: 'hero', total: 10 }],
     });
     expect(dndCanRest(combat, 'hero')).toEqual({ canShortRest: false, canLongRest: false });
+  });
+});
+
+function restHero(
+  options: {
+    hitDie?: 6 | 8 | 10 | 12;
+    hp?: number;
+    hpMax?: number;
+    used?: number;
+    con?: number;
+    extra?: Partial<Entity['system']>;
+  } = {},
+): Entity {
+  const hpMax = options.hpMax ?? 20;
+  const entity = hero(
+    'hero',
+    { hp: { current: options.hp ?? hpMax, max: hpMax } },
+    sampleCharacter({
+      level: 3,
+      hpMax,
+      hitDie: options.hitDie ?? 8,
+      abilities: { str: 10, dex: 10, con: options.con ?? 10, int: 10, wis: 10, cha: 10 },
+      sorcererLevel: 1,
+      spellcastingAbility: 'cha',
+      preparedSpells: ['magic-missile'],
+      spellSlots: { '1': 2 },
+    }),
+  );
+  return {
+    ...entity,
+    system: {
+      ...entity.system,
+      ...(options.used !== undefined ? { hitDiceUsed: options.used } : {}),
+      ...options.extra,
+    },
+  };
+}
+
+function engineOf(state: GameState) {
+  return createEngine({ system, initialState: state });
+}
+
+function expectRefused(
+  engine: ReturnType<typeof createEngine>,
+  procedure: Record<string, unknown>,
+  code: string,
+  message: string,
+) {
+  const before = structuredClone(engine.state);
+  const snap = engine.snapshot();
+  try {
+    engine.runProcedure('rest', procedure);
+    throw new Error('expected rest to fail');
+  } catch (error) {
+    expect(error).toBeInstanceOf(EngineError);
+    expect(error).toMatchObject({ code, message });
+  }
+  expect(engine.state).toEqual(before);
+  expect(engine.state.rng).toEqual(before.rng);
+  expect(engine.snapshot()).toEqual(snap);
+}
+
+function shortRest(state: GameState, hitDiceToSpend: number, rolls: number[]) {
+  const rng = createScriptedRng(rolls);
+  const resolution = runDndProcedure(
+    state,
+    { kind: 'shortRest', actorId: 'hero', hitDiceToSpend },
+    rng,
+    catalog,
+  );
+  return { resolution, next: applyEvents(state, resolution.events, system), rng };
+}
+
+describe('Short Rest procedure (8D.04)', () => {
+  it('rolls the sheet Hit Die through the public engine path', () => {
+    const engine = engineOf(scene([restHero({ hp: 10, hitDie: 8 })]));
+    engine.runProcedure('short rest', { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 1 });
+    expect(readHitDiceUsed(engine.state.entities['hero']!)).toBe(1);
+    expect(engine.state.entities['hero']!.hp.current).toBeGreaterThan(10);
+    expect(engine.commits.at(-1)?.facts.some((fact) => fact.key === 'rest')).toBe(true);
+  });
+
+  it('adds CON to each d6 or d8, floors at 1, and spends prior dice', () => {
+    const d8 = shortRest(scene([restHero({ hp: 10, used: 1, con: 6, hitDie: 8 })]), 2, [1, 6]);
+    expect(d8.next.entities['hero']?.hp.current).toBe(15);
+    expect(readHitDiceUsed(d8.next.entities['hero']!)).toBe(3);
+    expect(d8.resolution.facts.find((fact) => fact.key === 'rest')?.text).toContain('5');
+
+    const d6 = shortRest(scene([restHero({ hp: 10, con: 10, hitDie: 6 })]), 1, [4]);
+    expect(d6.next.entities['hero']?.hp.current).toBe(14);
+  });
+
+  it('caps healing at missing HP while still spending and rolling every requested die', () => {
+    const { resolution, next } = shortRest(
+      scene([restHero({ hp: 18, used: 1, con: 6, hitDie: 8 })]),
+      2,
+      [1, 6],
+    );
+    expect(next.entities['hero']?.hp.current).toBe(20);
+    expect(readHitDiceUsed(next.entities['hero']!)).toBe(3);
+    expect(resolution.facts.find((fact) => fact.key === 'hp')?.text).toContain('20/20');
+    expect(resolution.facts.find((fact) => fact.key === 'rest')?.text).toContain('2');
+  });
+
+  it('spends 0 dice with cleanup, no hp fact, and no RNG movement', () => {
+    const injured = restHero({
+      hp: 10,
+      extra: {
+        usage: { expended: [], counts: { [INNATE_SORCERY_ID]: 2 } },
+        spellSlotsUsed: { '1': 1 },
+        conditions: { ids: ['poisoned', 'invisible'], exhaustion: 2 },
+        hiddenStealthDc: 16,
+      },
+    });
+    let state = scene([injured]);
+    state = applyEvents(
+      state,
+      addEffect(state, {
+        kind: 'bless',
+        label: 'Bless',
+        sourceId: 'hero',
+        targetIds: ['hero'],
+        concentration: true,
+        expires: { on: 'startOfTurn', actorId: 'hero', rounds: 10 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: true,
+      }).events,
+    );
+    state = applyEvents(
+      state,
+      addEffect(state, {
+        kind: 'innate-sorcery',
+        label: 'Innate Sorcery',
+        sourceId: 'hero',
+        targetIds: ['hero'],
+        concentration: false,
+        expires: { on: 'startOfTurn', actorId: 'hero', rounds: 10 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: true,
+      }).events,
+    );
+    state = applyEvents(
+      state,
+      addEffect(state, {
+        kind: 'dodge',
+        label: 'Lasting Ward',
+        sourceId: 'hero',
+        targetIds: ['hero'],
+        concentration: false,
+        expires: { on: 'startOfTurn', actorId: 'hero', rounds: 10 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: false,
+      }).events,
+    );
+    const engine = engineOf(state);
+    const rngBefore = structuredClone(engine.state.rng);
+    engine.runProcedure('short rest', { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 0 });
+    const heroAfter = engine.state.entities['hero']!;
+    expect(engine.state.rng).toEqual(rngBefore);
+    expect(heroAfter.hp.current).toBe(10);
+    expect(engine.commits.at(-1)?.facts.some((fact) => fact.key === 'hp')).toBe(false);
+    expect(engine.commits.at(-1)?.facts.some((fact) => fact.key === 'rest')).toBe(true);
+    expect(readSlotsUsed(heroAfter)).toEqual({ '1': 1 });
+    expect(readUsage(heroAfter).counts[INNATE_SORCERY_ID]).toBe(2);
+    expect(readConditions(heroAfter)).toEqual({ ids: ['poisoned', 'invisible'], exhaustion: 2 });
+    expect(heroAfter.system['hiddenStealthDc']).toBe(16);
+    expect(hasEffect(engine.state, 'hero', 'bless')).toBe(false);
+    expect(hasEffect(engine.state, 'hero', 'innate-sorcery')).toBe(false);
+    expect(readEffects(engine.state).some((effect) => effect.clearsOnRest === false)).toBe(true);
+  });
+
+  it('leaves a stable 0 HP hero unconscious on a zero-die rest and wakes them on healing', () => {
+    const stable = restHero({
+      hp: 0,
+      extra: {
+        conditions: { ids: ['unconscious'], exhaustion: 0 },
+        deathSaves: { successes: 3, failures: 0, stable: true, dead: false },
+      },
+    });
+    const idle = engineOf(scene([stable]));
+    idle.runProcedure('short rest', { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 0 });
+    const idleHero = idle.state.entities['hero'];
+    if (!idleHero) throw new Error('missing hero');
+    expect(idleHero.hp.current).toBe(0);
+    expect(readConditions(idleHero).ids).toContain('unconscious');
+    expect(readDeathSaves(idleHero)?.stable).toBe(true);
+
+    const woke = shortRest(scene([stable]), 1, [8]);
+    const wokeHero = woke.next.entities['hero'];
+    if (!wokeHero) throw new Error('missing hero');
+    expect(wokeHero.hp.current).toBeGreaterThan(0);
+    expect(readConditions(wokeHero).ids).not.toContain('unconscious');
+    expect(readDeathSaves(wokeHero)).toBeNull();
+  });
+
+  it('refuses invalid payloads, combat, dead, dying, missing ids, monsters, and overspend', () => {
+    const open = engineOf(scene([restHero({ hp: 10 })]));
+    open.runProcedure('ok', { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 0 });
+    open.undo();
+    expectRefused(
+      open,
+      { kind: 'shortRest', actorId: 'hero' },
+      'unknown_alias',
+      'Invalid procedure',
+    );
+    expectRefused(
+      open,
+      { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: -1 },
+      'unknown_alias',
+      'Invalid procedure',
+    );
+    expectRefused(
+      open,
+      { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 1.5 },
+      'unknown_alias',
+      'Invalid procedure',
+    );
+    expectRefused(
+      open,
+      { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: '1' },
+      'unknown_alias',
+      'Invalid procedure',
+    );
+    expectRefused(
+      open,
+      { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 1, extra: true },
+      'unknown_alias',
+      'Invalid procedure',
+    );
+    expect(open.canRedo).toBe(true);
+
+    const combat = engineOf(
+      scene([restHero({ hp: 10 })], {
+        round: 1,
+        turnIndex: 0,
+        acted: [],
+        order: [{ entityId: 'hero', total: 10 }],
+      }),
+    );
+    expectRefused(
+      combat,
+      { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 1 },
+      'invalid_combat_state',
+      'Cannot rest right now',
+    );
+
+    const dying = engineOf(
+      scene([
+        restHero({
+          hp: 0,
+          extra: {
+            conditions: { ids: ['unconscious'], exhaustion: 0 },
+            deathSaves: FRESH_DEATH_SAVES,
+          },
+        }),
+      ]),
+    );
+    expectRefused(
+      dying,
+      { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 0 },
+      'invalid_combat_state',
+      'Cannot rest right now',
+    );
+
+    const dead = engineOf(
+      scene([
+        restHero({
+          hp: 0,
+          extra: {
+            conditions: { ids: ['unconscious'], exhaustion: 0 },
+            deathSaves: { successes: 0, failures: 3, stable: false, dead: true },
+          },
+        }),
+      ]),
+    );
+    expectRefused(
+      dead,
+      { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 0 },
+      'invalid_combat_state',
+      'Cannot rest right now',
+    );
+
+    expectRefused(
+      engineOf(scene([restHero()])),
+      { kind: 'shortRest', actorId: 'missing', hitDiceToSpend: 0 },
+      'invalid_combat_state',
+      'Cannot rest right now',
+    );
+    expectRefused(
+      engineOf(scene([restHero(), monsterToEntity(goblin, 'goblin_1')])),
+      { kind: 'shortRest', actorId: 'goblin_1', hitDiceToSpend: 0 },
+      'invalid_combat_state',
+      'Cannot rest right now',
+    );
+    expectRefused(
+      engineOf(scene([restHero({ used: 3 })])),
+      { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 1 },
+      'invalid_combat_state',
+      'Not enough Hit Dice remaining',
+    );
+  });
+
+  it('still rests at full HP, spending dice without an hp fact', () => {
+    const engine = engineOf(scene([restHero({ hp: 20 })]));
+    engine.runProcedure('short rest', { kind: 'shortRest', actorId: 'hero', hitDiceToSpend: 1 });
+    expect(engine.state.entities['hero']?.hp.current).toBe(20);
+    expect(readHitDiceUsed(engine.state.entities['hero']!)).toBe(1);
+    expect(engine.commits.at(-1)?.facts.some((fact) => fact.key === 'hp')).toBe(false);
+    expect(engine.commits.at(-1)?.facts.some((fact) => fact.key === 'rest')).toBe(true);
   });
 });
