@@ -1,16 +1,11 @@
-import type { ActionMenu, Entity, GameState } from '@iron-scribe/engine-core';
+import type { ActionMenu, GameState } from '@iron-scribe/engine-core';
 import type { LlmClient } from '@iron-scribe/llm';
-import { ORCHESTRATOR_PREFIX } from '@iron-scribe/orchestrator';
+import { ORCHESTRATOR_PREFIX, type TurnClarification } from '@iron-scribe/orchestrator';
 import {
   buildDndUiView,
-  combatPhase,
-  readConditions,
-  readCreature,
-  readDeathSaves,
-  readEncounter,
   type Catalog,
-  type CombatPhase,
   type DndCharacterSheetView,
+  type DndEntityView,
   type DndUiView,
 } from '@iron-scribe/system-dnd5e-2024';
 import { z } from 'zod';
@@ -120,28 +115,43 @@ export function formatCharacterSheet(
   return `${lines.join('\n')}\n`;
 }
 
-function entityLine(state: GameState, id: string, catalog: Catalog): string {
-  const entity = state.entities[id];
-  if (!entity) return id;
-  const view = readCreature(entity, catalog);
-  const conditions = readConditions(entity).ids;
-  const attitude = entity.system['attitude'];
+function entityLine(entity: DndEntityView): string {
+  const effects = entity.effects
+    .map((effect) => `${effect.label} (${String(effect.roundsRemaining)}r)`)
+    .join(', ');
   const extras = [
-    conditions.length > 0 ? conditions.join(', ') : '',
-    typeof attitude === 'string' ? attitude : '',
+    entity.conditions.length > 0 ? entity.conditions.join(', ') : '',
+    entity.exhaustion > 0 ? `exhaustion ${String(entity.exhaustion)}` : '',
+    entity.attitude ?? '',
+    effects,
+    entity.concentratingOn ? `concentrating: ${entity.concentratingOn.label}` : '',
   ].filter((part) => part !== '');
   const tail = extras.length > 0 ? `, ${extras.join(', ')}` : '';
-  return `${entity.name} (${entity.id}) ${String(entity.hp.current)}/${String(entity.hp.max)} HP, AC ${String(view.ac)}${tail}`;
+  return `${entity.name} (${entity.id}) ${String(entity.hp.current)}/${String(entity.hp.max)} HP, AC ${String(entity.ac)}${tail}`;
 }
 
 /** Dying and dead are explicit; stable and active heroes need no extra line. */
-function heroStatusLine(state: GameState, actorId: string, phase: CombatPhase): string[] {
-  if (phase === 'dead') return ['Status: DEAD'];
-  if (phase !== 'dying') return [];
-  const tally = readDeathSaves(state.entities[actorId]);
+function heroStatusLine(view: DndUiView, actorId: string): string[] {
+  if (view.combat.phase === 'dead') return ['Status: DEAD'];
+  if (view.combat.phase !== 'dying') return [];
+  const actor =
+    view.engaged.find((entry) => entry.id === actorId) ??
+    view.nearby.find((entry) => entry.id === actorId);
+  const tally = actor?.deathSaves ?? null;
   return [
     `Status: DYING (successes ${String(tally?.successes ?? 0)}/3, failures ${String(tally?.failures ?? 0)}/3). Any input rolls your death save.`,
   ];
+}
+
+function pendingLines(pendingClarification: TurnClarification | null | undefined): string[] {
+  if (!pendingClarification) return [];
+  const lines = [`Pending: ${pendingClarification.message}`];
+  if (pendingClarification.candidates.length > 0) {
+    lines.push(
+      `Candidates: ${pendingClarification.candidates.map((c) => `${c.id} (${c.name})`).join(', ')}`,
+    );
+  }
+  return lines;
 }
 
 /** Present creatures plus the legal A# / T# menu. */
@@ -150,14 +160,12 @@ export function formatSceneStatus(
   actorId: string,
   catalog: Catalog,
   menu: ActionMenu,
+  pendingClarification?: TurnClarification | null,
 ): string {
-  const present = state.spawnOrder.filter((id) => state.entities[id]?.proximity === 'engaged');
-  const nearby = state.spawnOrder.filter((id) => state.entities[id]?.proximity === 'nearby');
+  const view = buildDndUiView(state, actorId, catalog);
   const scene = [
-    ...(present.length > 0 ? present.map((id) => entityLine(state, id, catalog)) : ['(nobody)']),
-    ...(nearby.length > 0
-      ? ['Nearby (not engaged):', ...nearby.map((id) => entityLine(state, id, catalog))]
-      : []),
+    ...(view.engaged.length > 0 ? view.engaged.map(entityLine) : ['(nobody)']),
+    ...(view.nearby.length > 0 ? ['Nearby (not engaged):', ...view.nearby.map(entityLine)] : []),
   ];
   const actions =
     menu.actions.length > 0
@@ -167,18 +175,31 @@ export function formatSceneStatus(
     menu.targets.length > 0
       ? menu.targets.map((target) => `${target.alias} ${target.label}`)
       : ['(none)'];
-  const encounter = readEncounter(state);
-  const phase = combatPhase(state, actorId);
-  const combat = encounter
+  const combat = view.combat.active
     ? [
-        `Combat: round ${String(encounter.round)}` +
-          (phase === 'suspended' ? ' (suspended: you cannot act)' : ''),
+        `Combat: round ${String(view.combat.round)}` +
+          (view.combat.phase === 'suspended' ? ' (suspended: you cannot act)' : ''),
+      ]
+    : [];
+  const budget = view.combat.turnBudget
+    ? [
+        `Budget: ${
+          [
+            view.combat.turnBudget.action ? 'Action' : '',
+            view.combat.turnBudget.bonus ? 'Bonus' : '',
+          ]
+            .filter(Boolean)
+            .join(', ') || 'none'
+        }`,
       ]
     : [];
   return [
     scene.join('\n'),
     ...combat,
-    ...heroStatusLine(state, actorId, phase),
+    ...budget,
+    ...heroStatusLine(view, actorId),
+    restLine(view),
+    ...pendingLines(pendingClarification),
     `You: ${actorId}`,
     `Actions: ${actions.join(', ')}`,
     `Targets: ${targets.join(', ')}`,

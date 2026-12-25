@@ -16,6 +16,7 @@ import {
   characterIdentitySchema,
   createCliSession,
   defaultAdventurerSheet,
+  defaultSorcererSheet,
   formatCharacterSheet,
   handleCliLine,
   suggestCharacterIdentity,
@@ -89,7 +90,7 @@ describe('cli play', () => {
           ...idle,
           spawn1Query: 'dragon',
           spawn1Count: 1,
-          spawn1Attitude: 'hostile',
+          spawn1Attitude: 'neutral',
         }),
       },
       {
@@ -258,5 +259,113 @@ describe('cli play', () => {
     expect(out.text()).toContain('/end');
     expect(out.text()).toMatch(/player step/i);
     expect(out.text()).toMatch(/NPC response/i);
+  });
+
+  it('renders partial-turn budget, effects, Concentration, and pending clarification without mutating state', async () => {
+    const catalog = loadCatalog();
+    let calls = 0;
+    const baseLlm = createScriptedLlmClient([
+      {
+        text: JSON.stringify({
+          spawnIsNew: true,
+          spawn1Query: 'dragon',
+          spawn1Count: 1,
+          spawn1Attitude: 'neutral',
+          spawn2Query: null,
+          spawn2Count: null,
+          spawn2Attitude: null,
+          spawn3Query: null,
+          spawn3Count: null,
+          spawn3Attitude: null,
+          spawn1Proximity: null,
+          spawn2Proximity: null,
+          spawn3Proximity: null,
+          checkAbility: null,
+          checkSkill: null,
+          wantsAction: false,
+        }),
+      },
+      { text: 'A dragon appears.' },
+      { text: 'A rat appears.' },
+      { text: 'Initiative.' },
+      { text: 'Innate.' },
+    ]);
+    const llm = {
+      generateObject: (req: Parameters<typeof baseLlm.generateObject>[0]) => {
+        calls += 1;
+        return baseLlm.generateObject(req);
+      },
+      generateText: (req: Parameters<typeof baseLlm.generateText>[0]) => {
+        calls += 1;
+        return baseLlm.generateText(req);
+      },
+      streamText: (req: Parameters<typeof baseLlm.streamText>[0]) => {
+        calls += 1;
+        return baseLlm.streamText(req);
+      },
+    };
+    const session = createCliSession({
+      seed: 'status-ui',
+      character: defaultSorcererSheet(),
+      characterName: 'Aria',
+      archetype: 'sorcerer',
+      llm,
+      catalog,
+    });
+    const out = writer();
+
+    // Pending clarification + read-only /status, /scene, /sheet
+    await handleCliLine(session, 'A goblin steps out.', out);
+    expect(session.orchestrator.pendingClarification).not.toBeNull();
+    const callsBefore = calls;
+    const rngBefore = session.orchestrator.engine.state.rng;
+    const logsBefore = session.orchestrator.logs.length;
+
+    const statusPending = writer();
+    await handleCliLine(session, '/status', statusPending);
+    await handleCliLine(session, '/scene', writer());
+    await handleCliLine(session, '/sheet', writer());
+
+    expect(calls).toBe(callsBefore);
+    expect(session.orchestrator.engine.state.rng).toEqual(rngBefore);
+    expect(session.orchestrator.logs).toHaveLength(logsBefore);
+    expect(session.orchestrator.pendingClarification).not.toBeNull();
+    expect(statusPending.text()).toContain('Pending:');
+    expect(statusPending.text()).toContain('Candidates:');
+    const firstCandidate = session.orchestrator.pendingClarification?.candidates[0];
+    if (!firstCandidate) throw new Error('expected candidate');
+    expect(statusPending.text()).toContain(firstCandidate.id);
+
+    // Answer the clarification -> clears pending
+    await handleCliLine(session, firstCandidate.id, out);
+    expect(session.orchestrator.pendingClarification).toBeNull();
+
+    // Enter combat against a rat and take Bonus Action (Innate Sorcery) -> partial turn with Action remaining
+    await handleCliLine(session, '/spawn rat 1 hostile', out);
+    await handleCliLine(session, '/init', out);
+    const innate = session.orchestrator.engine
+      .menu('hero')
+      .actions.find((a) => a.actionId === 'feature:innate-sorcery');
+    if (!innate) throw new Error('missing innate sorcery');
+    await handleCliLine(session, `/act ${innate.alias}`, out);
+
+    const statusPartial = writer();
+    await handleCliLine(session, '/status', statusPartial);
+    expect(statusPartial.text()).toContain('Budget: Action');
+    expect(statusPartial.text()).toContain('Innate Sorcery (10r)');
+    expect(statusPartial.text()).toContain('Rest: unavailable');
+
+    // /undo and /redo refresh status
+    await handleCliLine(session, '/undo', out);
+    const statusUndone = writer();
+    await handleCliLine(session, '/status', statusUndone);
+    expect(statusUndone.text()).toContain('Budget: Action, Bonus');
+    expect(statusUndone.text()).not.toContain('Innate Sorcery (10r)');
+
+    await handleCliLine(session, '/redo', out);
+    const statusRedone = writer();
+    await handleCliLine(session, '/status', statusRedone);
+    expect(statusRedone.text()).toContain('Budget: Action');
+    expect(statusRedone.text()).toContain('Innate Sorcery (10r)');
   });
 });

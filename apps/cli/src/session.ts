@@ -74,7 +74,13 @@ function messageOf(error: unknown): string {
 function printStatus(session: CliSession, writer: LineWriter): void {
   const { engine } = session.orchestrator;
   writer.write(
-    formatSceneStatus(engine.state, session.actorId, session.catalog, engine.menu(session.actorId)),
+    formatSceneStatus(
+      engine.state,
+      session.actorId,
+      session.catalog,
+      engine.menu(session.actorId),
+      session.orchestrator.pendingClarification,
+    ),
   );
 }
 
