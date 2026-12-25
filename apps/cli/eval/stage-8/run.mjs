@@ -19,6 +19,7 @@ import {
 } from '../stage-7a/lib/client.mjs';
 import { report } from '../stage-7a/lib/report.mjs';
 import { ACTION_ECONOMY_CASES } from './cases/action-economy.mjs';
+import { BOUNDARY_CASES } from './cases/boundary.mjs';
 import { EFFECTS_CASES } from './cases/effects.mjs';
 import { HARDENING_CASES } from './cases/hardening.mjs';
 import { REST_CASES } from './cases/rest.mjs';
@@ -62,7 +63,13 @@ async function makeClient(o) {
 }
 
 function selectCases(o) {
-  let cases = [...HARDENING_CASES, ...ACTION_ECONOMY_CASES, ...EFFECTS_CASES, ...REST_CASES];
+  let cases = [
+    ...HARDENING_CASES,
+    ...ACTION_ECONOMY_CASES,
+    ...EFFECTS_CASES,
+    ...REST_CASES,
+    ...BOUNDARY_CASES,
+  ];
   if (o.tier) cases = cases.filter((c) => c.tier === o.tier);
   if (o.only) cases = cases.filter((c) => c.id.includes(o.only) || c.category.includes(o.only));
   if (o.kind) cases = cases.filter((c) => kindOf(c) === o.kind);
