@@ -61,6 +61,7 @@ export { DEATH_SAVE_DC } from './rules/death-save-roll.js';
 export { expandMultiattack, expandMultiattackVariants } from './rules/multiattack.js';
 export { HydraState, readHydraState } from './rules/hydra.js';
 export { chooseNpcAction } from './rules/npc-policy.js';
+export { dndCanRest, hitDiceRemaining, readHitDiceUsed } from './rules/rest.js';
 export { readUsage, runRecharge } from './rules/usage.js';
 export { FEATURE_SPECS } from './rules/features.js';
 export {
