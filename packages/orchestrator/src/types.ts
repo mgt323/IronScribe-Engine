@@ -55,6 +55,7 @@ export interface Orchestrator {
   readonly engine: Engine;
   readonly actorId: EntityId;
   readonly logs: readonly TurnLogEntry[];
+  readonly pendingClarification: TurnClarification | null;
   readonly canUndoTurn: boolean;
   readonly canRedoTurn: boolean;
   runTurn(input: string, options?: RunTurnOptions): Promise<TurnResult>;

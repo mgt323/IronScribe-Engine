@@ -305,3 +305,139 @@ describe('turn history', () => {
     expect(() => orchestrator.undoTurn()).toThrow(EngineError);
   });
 });
+
+describe('pendingClarification', () => {
+  it('exposes null initially and tracks consecutive ambiguous spawn slots without re-calling intent', async () => {
+    let intentCalls = 0;
+    const base = createScriptedLlmClient([
+      {
+        text: intent({
+          ...idle,
+          spawn1Query: 'goblin',
+          spawn1Count: 1,
+          spawn1Attitude: 'hostile',
+          spawn2Query: 'goblin',
+          spawn2Count: 1,
+          spawn2Attitude: 'hostile',
+        }),
+      },
+      { text: 'Two rats appear.' },
+    ]);
+    const llm: LlmClient = {
+      generateObject: (req) => {
+        intentCalls += 1;
+        return base.generateObject(req);
+      },
+      generateText: (req) => base.generateText(req),
+      streamText: (req) => base.streamText(req),
+    };
+    const system = createFakeSystem();
+    const engine = createEngine({
+      system,
+      initialState: createInitialState({ seed: 'pending-1' }),
+    });
+    engine.commit('hero', [{ type: 'entity.spawned', entity: makeEntity('hero') }]);
+    const orchestrator = createOrchestrator({ engine, system, llm, actorId: 'hero' });
+
+    expect(orchestrator.pendingClarification).toBeNull();
+
+    const first = await orchestrator.runTurn('Two goblins appear.');
+    expect(first.status).toBe('clarify');
+    expect(intentCalls).toBe(1);
+    expect(orchestrator.pendingClarification).toEqual(first.clarification);
+    expect(orchestrator.pendingClarification?.reason).toBe('ambiguous_spawn');
+
+    const second = await orchestrator.runTurn('Rat');
+    expect(second.status).toBe('clarify');
+    expect(intentCalls).toBe(1);
+    expect(orchestrator.pendingClarification).toEqual(second.clarification);
+
+    const third = await orchestrator.runTurn('Rat');
+    expect(third.status).toBe('resolved');
+    expect(intentCalls).toBe(1);
+    expect(orchestrator.pendingClarification).toBeNull();
+  });
+
+  it('preserves redo on clarification and clears on fresh input, direct command, undo, or redo', async () => {
+    const { orchestrator } = scene([
+      { text: 'Spawned.' },
+      {
+        text: intent({ ...idle, spawn1Query: 'goblin', spawn1Count: 1, spawn1Attitude: 'hostile' }),
+      },
+      { text: intent({ ...idle }) },
+      {
+        text: intent({ ...idle, spawn1Query: 'goblin', spawn1Count: 1, spawn1Attitude: 'hostile' }),
+      },
+      { text: 'Spawned again.' },
+      {
+        text: intent({ ...idle, spawn1Query: 'goblin', spawn1Count: 1, spawn1Attitude: 'hostile' }),
+      },
+      {
+        text: intent({ ...idle, spawn1Query: 'goblin', spawn1Count: 1, spawn1Attitude: 'hostile' }),
+      },
+    ]);
+
+    await orchestrator.runSpawn({ query: 'rat', count: 1, attitude: 'hostile' });
+    await orchestrator.runTurn('A goblin appears.');
+    expect(orchestrator.pendingClarification?.reason).toBe('ambiguous_spawn');
+
+    // Fresh unmatched input clears pendingClarification.
+    const fresh = await orchestrator.runTurn('Never mind.');
+    expect(fresh.status).toBe('none');
+    expect(orchestrator.pendingClarification).toBeNull();
+
+    // Direct command clears pendingClarification.
+    await orchestrator.runTurn('Another goblin.');
+    expect(orchestrator.pendingClarification?.reason).toBe('ambiguous_spawn');
+    await orchestrator.runSpawn({ query: 'rat', count: 1, attitude: 'hostile' });
+    expect(orchestrator.pendingClarification).toBeNull();
+
+    // Undo clears pendingClarification; redo is preserved across clarification.
+    orchestrator.undoTurn();
+    expect(orchestrator.canRedoTurn).toBe(true);
+    const clarifyForUndo = await orchestrator.runTurn('A goblin.');
+    expect(clarifyForUndo.status).toBe('clarify');
+    expect(orchestrator.canRedoTurn).toBe(true);
+    expect(orchestrator.pendingClarification?.reason).toBe('ambiguous_spawn');
+    orchestrator.undoTurn();
+    expect(orchestrator.pendingClarification).toBeNull();
+
+    // Redo clears pendingClarification.
+    await orchestrator.runTurn('A goblin again.');
+    expect(orchestrator.pendingClarification?.reason).toBe('ambiguous_spawn');
+    expect(orchestrator.canRedoTurn).toBe(true);
+    orchestrator.redoTurn();
+    expect(orchestrator.pendingClarification).toBeNull();
+  });
+
+  it('does not set pendingClarification for a one-off direct spawn error or unknown query', async () => {
+    const { orchestrator } = scene([
+      {
+        text: intent({ ...idle, spawn1Query: 'dragon', spawn1Count: 1, spawn1Attitude: 'hostile' }),
+      },
+    ]);
+
+    const directUnknown = await orchestrator.runSpawn({
+      query: 'dragon',
+      count: 1,
+      attitude: 'hostile',
+    });
+    expect(directUnknown.status).toBe('clarify');
+    expect(directUnknown.clarification?.reason).toBe('unknown_spawn');
+    expect(orchestrator.pendingClarification).toBeNull();
+
+    const directAmbiguous = await orchestrator.runSpawn({
+      query: 'goblin',
+      count: 1,
+      attitude: 'hostile',
+    });
+    expect(directAmbiguous.status).toBe('clarify');
+    expect(directAmbiguous.clarification?.reason).toBe('ambiguous_spawn');
+    expect(orchestrator.pendingClarification).toBeNull();
+
+    const freeUnknown = await orchestrator.runTurn('A dragon lands.');
+    expect(freeUnknown.status).toBe('clarify');
+    expect(freeUnknown.clarification?.reason).toBe('unknown_spawn');
+    expect(orchestrator.pendingClarification).toBeNull();
+  });
+});

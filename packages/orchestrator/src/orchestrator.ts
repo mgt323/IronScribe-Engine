@@ -55,7 +55,7 @@ export function createOrchestrator(options: {
       if (spawned.clarification) {
         engine.restore(snapBefore);
         if (spawned.progress) {
-          pending = { input, ...spawned.progress };
+          pending = { input, ...spawned.progress, clarification: spawned.clarification };
         }
         return history.record(
           draftOf(
@@ -131,6 +131,9 @@ export function createOrchestrator(options: {
     actorId,
     get logs() {
       return history.logs;
+    },
+    get pendingClarification() {
+      return pending?.clarification ?? null;
     },
     get canUndoTurn() {
       return history.canUndo;

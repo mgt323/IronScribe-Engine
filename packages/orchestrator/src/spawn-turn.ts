@@ -38,6 +38,7 @@ export interface PendingSpawn {
   readonly matched: readonly MatchedGroup[];
   readonly open: readonly OpenSlot[];
   readonly candidates: readonly SpawnCandidate[];
+  readonly clarification: TurnClarification;
 }
 
 export interface SpawnProgress {
