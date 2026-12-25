@@ -80,7 +80,7 @@ export function resolveSaveEffect(
         : []
       : effect.parts;
     if (taken.length === 0) continue;
-    const dealt = dealDamage(running, id, taken, false, catalog);
+    const dealt = dealDamage(running, id, taken, false, catalog, rng);
     events.push(...dealt.events);
     facts.push(...dealt.facts);
     running = applyEvents(running, dealt.events);

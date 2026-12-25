@@ -1,3 +1,4 @@
+import { createScriptedRng } from '@iron-scribe/dice';
 import {
   applyEvents,
   createEngine,
@@ -45,7 +46,7 @@ function fight(hydraTurn: boolean): GameState {
 }
 
 function hit(state: GameState, amount: number, type: DamageType = 'slashing') {
-  const dealt = dealDamage(state, 'hyd', [{ type, amount }], false, catalog);
+  const dealt = dealDamage(state, 'hyd', [{ type, amount }], false, catalog, createScriptedRng([]));
   return { state: applyEvents(state, dealt.events), facts: dealt.facts };
 }
 

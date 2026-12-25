@@ -91,7 +91,14 @@ export function attackOnce(
     ? sneakAttackEvents(state, attacker, pending.sneakDice ?? 0, result.critical, rng, parts)
     : null;
   if (sneak) facts.push(sneak.fact);
-  const dealt = dealDamage(state, defender.id, sneak?.parts ?? parts, result.critical, catalog);
+  const dealt = dealDamage(
+    state,
+    defender.id,
+    sneak?.parts ?? parts,
+    result.critical,
+    catalog,
+    rng,
+  );
   facts.push(...dealt.facts);
   return { events: [...dealt.events, ...(sneak?.events ?? []), ...revealed], facts };
 }

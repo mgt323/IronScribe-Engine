@@ -74,6 +74,7 @@ function resolveDarts(
       [rollSpellDamage(spell, sheet, rng, false)],
       false,
       catalog,
+      rng,
     );
     events.push(...dealt.events);
     facts.push(...dealt.facts);
