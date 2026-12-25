@@ -2,7 +2,9 @@
  * Stage 8C effect & Concentration cases: Dodge 1-round expiry, Innate Sorcery 10-round
  * duration, and Bless (+1d4, CON save on damage, replacement, and 0-HP break).
  */
-import { defaultSorcererSheet } from '../../../dist/index.js';
+import { buildDndUiView } from '@iron-scribe/system-dnd5e-2024';
+
+import { createCliSession, defaultSorcererSheet, handleCliLine } from '../../../dist/index.js';
 
 const blessSheet = () => ({
   ...defaultSorcererSheet(),
@@ -163,6 +165,100 @@ export const EFFECTS_CASES = [
       }
       if (hero?.effects.some((e) => e.kind === 'bless')) {
         return 'expected Bless effect to clear at 0 HP';
+      }
+      return true;
+    },
+  },
+  {
+    id: 'effects-bless-concentration-save',
+    category: 'effects',
+    tier: 'engine',
+    archetype: 'sorcerer',
+    sheet: blessSheet,
+    heroHp: 100,
+    about: 'non-lethal damage triggers Concentration CON saves (both maintained and failed)',
+    async steps(ctx) {
+      const sheet = () => ({ ...blessSheet(), hpMax: 100 });
+      const silentLlm = {
+        generateObject: (req) => ctx.client.generateObject(req),
+        async generateText() {
+          return { text: 'The blow lands.', attempts: [], usage: null, latencyMs: 0 };
+        },
+        async *streamText() {
+          yield 'The blow lands.';
+        },
+      };
+      const runOutcome = async (wanted) => {
+        for (let seed = 1; seed <= 80; seed += 1) {
+          const s = createCliSession({
+            seed: `conc-save-${wanted}-${seed}`,
+            character: sheet(),
+            characterName: 'Adventurer',
+            archetype: 'sorcerer',
+            llm: silentLlm,
+            catalog: ctx.catalog,
+          });
+          let out = '';
+          const w = { write: (t) => (out += t) };
+          await handleCliLine(s, '/spawn wolf 1 friendly', w);
+          await handleCliLine(s, '/spawn ogre 1 hostile', w);
+          const menu = s.orchestrator.engine.menu('hero');
+          const bless = menu.actions.find((a) => a.actionId === 'spell:bless');
+          const tHero = menu.targets.find((t) => t.entityId === 'hero');
+          const tWolf = menu.targets.find((t) => t.entityId === 'wolf_1');
+          if (!bless || !tHero || !tWolf) throw new Error('missing Bless entries');
+          await handleCliLine(s, `/act ${bless.alias} ${tHero.alias} ${tWolf.alias}`, w);
+          await handleCliLine(s, '/init', w);
+          for (let turn = 0; turn < 4; turn += 1) {
+            out = '';
+            await handleCliLine(s, '/end', w);
+            const state = s.orchestrator.engine.state;
+            const hp = state.entities['hero']?.hp.current ?? 0;
+            if (hp <= 0) break;
+            const facts = s.orchestrator.logs.at(-1)?.facts ?? [];
+            const conc = facts.find(
+              (f) => f.key === 'concentration' && f.text.includes('Concentration save'),
+            );
+            if (conc && conc.text.includes(wanted)) {
+              const view = buildDndUiView(state, 'hero', ctx.catalog);
+              return {
+                hp,
+                fact: conc.text,
+                output: out,
+                heroView: view.engaged.find((e) => e.id === 'hero'),
+                wolfView: view.engaged.find((e) => e.id === 'wolf_1'),
+              };
+            }
+          }
+        }
+        return null;
+      };
+      ctx.concSaves = {
+        maintained: await runOutcome('success'),
+        failed: await runOutcome('failure'),
+      };
+    },
+    check(ctx) {
+      const m = ctx.concSaves?.maintained;
+      const f = ctx.concSaves?.failed;
+      if (!m) return 'did not observe a maintained Concentration CON save';
+      if (m.hp <= 0) return 'maintained case hero was not above 0 HP';
+      if (m.heroView?.concentratingOn?.label !== 'Bless') {
+        return `maintained save lost Concentration: ${JSON.stringify(m.heroView?.concentratingOn)}`;
+      }
+      if (!m.wolfView?.effects.some((e) => e.kind === 'bless')) {
+        return 'maintained save dropped Bless from ally';
+      }
+      if (!f) return 'did not observe a failed Concentration CON save';
+      if (f.hp <= 0) return 'failed save case hero dropped to 0 HP instead of failing save';
+      if (!f.output.includes('loses Concentration on Bless (failed save)')) {
+        return `failed save missing drop fact: ${f.output}`;
+      }
+      if (f.heroView?.concentratingOn !== null) {
+        return `failed save kept Concentration: ${JSON.stringify(f.heroView?.concentratingOn)}`;
+      }
+      if (f.wolfView?.effects.some((e) => e.kind === 'bless')) {
+        return 'failed save left Bless on ally';
       }
       return true;
     },
