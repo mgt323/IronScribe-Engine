@@ -532,3 +532,76 @@ describe('turn continuation (8B.06)', () => {
     expect(system.nextCombatStep?.(fight([healer(10), gob('goblin_1')]), 'hero')).toBeNull();
   });
 });
+
+describe('heal targets match usable spells this turn (8C.07)', () => {
+  it('hides downed allies when the only heal costs a spent Bonus Action', () => {
+    const ally: Entity = {
+      ...characterToEntity(sampleCharacter(), 'ally', { name: 'Ally' }),
+      hp: { current: 0, max: 10 },
+      system: {
+        ...characterToEntity(sampleCharacter(), 'ally', { name: 'Ally' }).system,
+        conditions: { ids: ['unconscious'], exhaustion: 0 },
+        deathSaves: { successes: 0, failures: 0, stable: false, dead: false },
+      },
+    };
+    const bonusOnly = characterToEntity(
+      sampleCharacter({
+        hpMax: 10,
+        spellcastingAbility: 'cha',
+        cantrips: ['fire-bolt'],
+        preparedSpells: ['healing-word'],
+        spellSlots: { '1': 2 },
+      }),
+      'hero',
+      { name: 'Hero' },
+    );
+    const state = fight([bonusOnly, ally, gob('goblin_1')], { turnBonusUsed: true });
+    const menu = system.availableActions(state, 'hero');
+    expect(menu.targets.map((t) => t.entityId)).toEqual(['goblin_1']);
+  });
+
+  it('keeps downed allies when an Action heal is still usable, and hides them when Action is spent', () => {
+    const ally: Entity = {
+      ...characterToEntity(sampleCharacter(), 'ally', { name: 'Ally' }),
+      hp: { current: 0, max: 10 },
+      system: {
+        ...characterToEntity(sampleCharacter(), 'ally', { name: 'Ally' }).system,
+        conditions: { ids: ['unconscious'], exhaustion: 0 },
+        deathSaves: { successes: 0, failures: 0, stable: false, dead: false },
+      },
+    };
+    const both = characterToEntity(
+      sampleCharacter({
+        hpMax: 10,
+        spellcastingAbility: 'cha',
+        cantrips: ['fire-bolt'],
+        preparedSpells: ['healing-word', 'cure-wounds'],
+        spellSlots: { '1': 2 },
+      }),
+      'hero',
+      { name: 'Hero' },
+    );
+    // Bonus spent, Action cure-wounds still available -> ally stays
+    const actionAvailable = fight([both, ally, gob('goblin_1')], { turnBonusUsed: true });
+    expect(system.availableActions(actionAvailable, 'hero').targets.map((t) => t.entityId)).toEqual(
+      ['ally', 'goblin_1'],
+    );
+
+    // Action spent, only Action cure-wounds -> ally disappears
+    const actionOnly = characterToEntity(
+      sampleCharacter({
+        hpMax: 10,
+        spellcastingAbility: 'cha',
+        cantrips: ['fire-bolt'],
+        preparedSpells: ['cure-wounds'],
+        spellSlots: { '1': 2 },
+      }),
+      'hero',
+      { name: 'Hero' },
+    );
+    const actionSpent = fight([actionOnly, ally, gob('goblin_1')], { turnActionUsed: true });
+    expect(system.availableActions(actionSpent, 'hero').targets.map((t) => t.entityId)).toEqual([
+      'goblin_1',
+    ]);
+  });
+});

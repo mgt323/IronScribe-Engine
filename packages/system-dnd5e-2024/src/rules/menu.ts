@@ -89,7 +89,10 @@ function legalOnMenu(entry: Entry, targets: ActionMenu['targets']): boolean {
   return allowed.some((alias) => targets.some((target) => target.alias === alias));
 }
 
-function remainingThisTurn(entry: Entry, encounter: EncounterState): boolean {
+function remainingThisTurn(
+  entry: { readonly cost?: ActionCost },
+  encounter: EncounterState,
+): boolean {
   if (entry.cost === 'action' && encounter.turnActionUsed) return false;
   if (entry.cost === 'bonus' && encounter.turnBonusUsed) return false;
   return true;
@@ -200,10 +203,16 @@ export function buildMenu(state: GameState, actorId: string, catalog: Catalog): 
   const canAct = actor.hp.current > 0 && !isIncapacitated(readConditions(actor));
   const active = canAct && isActiveCharacter(state, actorId, actor);
   const encounter = encounterOf(state);
-  const spells =
+  const rawSpells =
     actor.system['character'] !== undefined
       ? menuSpells(actor, catalog, Boolean(active && encounter?.turnSpellSlotUsed))
       : [];
+  const spells =
+    active && encounter
+      ? rawSpells.filter((spell) =>
+          remainingThisTurn({ cost: spellCost(spell.castingTime) }, encounter),
+        )
+      : rawSpells;
   const hasHeal = canAct && spells.some((spell) => spell.heal !== null);
   const targets = targetsOf(state, actorId, hasHeal);
   if (!canAct) {
