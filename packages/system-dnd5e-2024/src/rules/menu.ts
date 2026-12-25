@@ -14,6 +14,7 @@ import { readMonsterSnapshot } from '../catalog/spawn.js';
 import { readCharacter } from './character.js';
 import { isIncapacitated, readConditions } from './conditions.js';
 import { isDead } from './death-saves.js';
+import { featureEntries } from './features.js';
 import type { EncounterState } from './initiative.js';
 import { expandMultiattackVariants, variantActionId, variantLabel } from './multiattack.js';
 import { isSupportedSaveAction } from './resolve-save.js';
@@ -229,6 +230,7 @@ export function buildMenu(state: GameState, actorId: string, catalog: Catalog): 
     let entries = [
       ...weaponEntries(actor, catalog, standingTargets),
       ...spellEntries(actor, spells, targets.length > 0, standingTargets),
+      ...featureEntries(state, actor),
     ].filter(usableEntry);
     if (active && encounter) {
       entries.push({

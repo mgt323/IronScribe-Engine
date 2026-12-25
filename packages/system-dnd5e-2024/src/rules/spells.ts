@@ -16,6 +16,7 @@ import { readCharacter, type Character } from './character.js';
 import { dealDamage, entityOf } from './deal-damage.js';
 import { rollDice, type DamagePart } from './damage.js';
 import { healEvents } from './death-saves.js';
+import { hasEffect } from './effects.js';
 import { breakHideEvents } from './hide.js';
 import { attackOnce } from './resolve-attack.js';
 import { resolveSaveEffect } from './resolve-save.js';
@@ -137,6 +138,7 @@ export function resolveSpell(
   const first = targetIds[0];
   if (first === undefined) throw new EngineError('target_required', `${spell.name} needs a target`);
 
+  const innateSorcery = hasEffect(state, caster.id, 'innate-sorcery');
   let part: Resolution;
   if (spell.heal !== null) {
     part = resolveHeal(state, spell, sheet, entityOf(state, first), rng);
@@ -147,6 +149,7 @@ export function resolveSpell(
       {
         bonus: spellAttackBonus(sheet),
         attackKind: spell.attack,
+        ...(innateSorcery ? { advantage: true } : {}),
         rollDamage: (critical) => [rollSpellDamage(spell, sheet, rng, critical)],
       },
       first,
@@ -159,7 +162,7 @@ export function resolveSpell(
       targetIds,
       {
         ability: spell.save.ability,
-        dc: spellSaveDc(sheet),
+        dc: spellSaveDc(sheet) + (innateSorcery ? 1 : 0),
         onSuccess: spell.save.onSuccess,
         parts: [rollSpellDamage(spell, sheet, rng, false)],
       },

@@ -27,6 +27,8 @@ export interface PendingAttack {
   rollDamage(critical: boolean, hadAdvantage: boolean): DamagePart[];
   /** Sneak Attack d6 count when this is a Rogue's finesse or ranged weapon attack. */
   readonly sneakDice?: number;
+  /** Grants Advantage on the attack roll (e.g. Innate Sorcery on spell attacks). */
+  readonly advantage?: boolean;
 }
 
 function weaponAttack(
@@ -83,6 +85,7 @@ export function attackOnce(
     attackKind: pending.attackKind,
     attacker: readConditions(attacker),
     target: targetConditions,
+    ...(pending.advantage ? { advantage: true } : {}),
     ...(targetDodging ? { disadvantage: true } : {}),
     extraBonus: bless.bonus,
   });

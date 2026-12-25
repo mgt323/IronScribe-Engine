@@ -13,6 +13,7 @@ import { readMonsterSnapshot } from '../catalog/spawn.js';
 import { readEncounter } from './combat.js';
 import { entityOf } from './deal-damage.js';
 import { addEffect } from './effects.js';
+import { INNATE_SORCERY_ID, resolveInnateSorcery } from './features.js';
 import type { EncounterState } from './initiative.js';
 import { resolveAttack } from './resolve-attack.js';
 import { resolveMultiattack } from './resolve-multiattack.js';
@@ -56,6 +57,9 @@ function dispatch(
       events: added.events,
       facts: [{ key: 'effect', text: `${actor.name} takes the Dodge action` }, ...added.facts],
     };
+  }
+  if (request.action.actionId === INNATE_SORCERY_ID) {
+    return resolveInnateSorcery(state, actor.id);
   }
   if (request.action.actionId.startsWith(SPELL_PREFIX)) {
     return resolveSpell(state, request, rng, catalog);
