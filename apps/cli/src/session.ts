@@ -12,7 +12,7 @@ import {
 
 import type { Archetype } from './archetypes.js';
 import { formatCharacterSheet, formatSceneStatus } from './setup.js';
-import { HELP, parseAct, parseSpawn, printLog, saveSession } from './storage.js';
+import { HELP, parseAct, parseRest, parseSpawn, printLog, saveSession } from './storage.js';
 
 export interface LineWriter {
   write(text: string): void;
@@ -154,6 +154,13 @@ export async function handleCliLine(
         ) ?? { kind: 'initiative', surprised: [] };
         await printTurn(session, writer, (onNarrationChunk) =>
           session.orchestrator.runProcedureTurn('initiative', procedure, { onNarrationChunk }),
+        );
+        return false;
+      }
+      case '/rest': {
+        const procedure = parseRest(rest, session.actorId);
+        await printTurn(session, writer, (onNarrationChunk) =>
+          session.orchestrator.runProcedureTurn(trimmed, procedure, { onNarrationChunk }),
         );
         return false;
       }

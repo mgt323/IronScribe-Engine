@@ -21,6 +21,7 @@ import { HIDE_DC, hideAllowed, resolveHide, resolveSearch } from './hide.js';
 import { rollInitiative } from './initiative.js';
 import { engageNearbyHostiles, joinEncounter } from './join-encounter.js';
 import { ABILITY_LABEL } from './modifiers.js';
+import { runLongRest, runShortRest } from './rest.js';
 import { runRecharge } from './usage.js';
 
 const CheckProcedure = z.strictObject({
@@ -59,6 +60,15 @@ const SearchProcedure = z.strictObject({
   kind: z.literal('search'),
   actorId: z.string(),
 });
+const ShortRestProcedure = z.strictObject({
+  kind: z.literal('shortRest'),
+  actorId: z.string(),
+  hitDiceToSpend: z.number().int().min(0),
+});
+const LongRestProcedure = z.strictObject({
+  kind: z.literal('longRest'),
+  actorId: z.string(),
+});
 const CombatProcedure = z.strictObject({
   kind: z.enum(['advanceTurn', 'advanceRound', 'endEncounter']),
 });
@@ -74,6 +84,8 @@ const ProcedureInput = z.discriminatedUnion('kind', [
   JoinProcedure,
   EngageProcedure,
   SearchProcedure,
+  ShortRestProcedure,
+  LongRestProcedure,
 ]);
 
 function skillAbility(catalog: Catalog, skillId: string): AbilityName {
@@ -104,6 +116,12 @@ export function runDndProcedure(
   const parsed = ProcedureInput.safeParse(procedure);
   if (!parsed.success) throw new EngineError('unknown_alias', 'Invalid procedure');
   const input = parsed.data;
+  if (input.kind === 'shortRest') {
+    return runShortRest(state, input.actorId, input.hitDiceToSpend, rng);
+  }
+  if (input.kind === 'longRest') {
+    return runLongRest(state, input.actorId);
+  }
   if (
     input.kind === 'advanceTurn' ||
     input.kind === 'advanceRound' ||

@@ -33,6 +33,8 @@ export const Character = z.strictObject({
   armor: z.string().nullable(),
   shield: z.boolean(),
   hpMax: z.number().int().positive(),
+  /** Hit Die size. Legacy sheets without this field parse as 8. */
+  hitDie: z.union([z.literal(6), z.literal(8), z.literal(10), z.literal(12)]).default(8),
   /** Rogue class level (0 = not a Rogue). Gives Sneak Attack dice: ceil(level / 2) d6. */
   rogueLevel: z.number().int().min(0).max(20).default(0),
   /** Sorcerer class level (0 = not a Sorcerer). Enables Innate Sorcery at level 1+. */

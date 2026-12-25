@@ -13,14 +13,18 @@ a name and a backstory. It does not draft scores, hit points, or gear.
 - `createCliSession({ seed, character, characterName, backstory?, archetype?, llm, catalog })`
   spawns the hero before the orchestrator exists, so `/undo` cannot remove them
 - `handleCliLine(session, line, writer)` — `/status`, `/sheet`, `/act`, `/spawn`,
-  `/init`, `/end`, `/undo`, `/redo`, `/log`, `/save`, `/help`, `/quit`.
+  `/init`, `/rest`, `/end`, `/undo`, `/redo`, `/log`, `/save`, `/help`, `/quit`.
   Read-only commands do not touch undo or redo. `/act A# [T#] [T#] [T#]`
   names a current menu alias. `/end` finds `cost === 'endTurn'` on the
   current menu and dispatches that alias through `runAction`, the same path
   as `/act`. If End Turn is absent, print `Not your turn to end` and change
-  nothing. `/undo` and `/redo` restore one player step, including its NPC
-  response. `storage.ts` holds save, log, help, and the `/act` and `/spawn`
-  parsers; `session.ts` keeps dispatch and `printTurn`
+  nothing. `/rest short [n]` (omitted `n` is 0) and `/rest long` parse in
+  `storage.ts` and dispatch through `runProcedureTurn`. Invalid syntax prints
+  usage and makes no call, commit, or history entry. A refused rest prints the
+  engine error and leaves state, RNG, and history unchanged. `/undo` and
+  `/redo` restore one player step, including its NPC response. `storage.ts`
+  holds save, log, help, and the `/act`, `/spawn`, and `/rest` parsers;
+  `session.ts` keeps dispatch and `printTurn`
 - `/save` writes seed, actor id, name, backstory, state, commits, and logs.
   It never writes an API key
 - `bin/play.mjs` (`pnpm play`) reads `--api-key` or `GEMINI_API_KEY` /
@@ -94,14 +98,17 @@ a name and a backstory. It does not draft scores, hit points, or gear.
 
 `src/archetypes.ts`: `ARCHETYPES`, `defaultSheet(archetype)`, `SORCERER_ALLOWLIST` (fire-bolt,
 ray-of-frost, mage-hand, prestidigitation, burning-hands, magic-missile; no Sacred Flame or Cure
-Wounds, which are tested with a test-only Cleric fixture in the system package). The Sorcerer is the
-SRD Level 1 sheet: 8 HP, AC 12, CHA 16, dagger and light crossbow, two level 1 slots, and
+Wounds, which are tested with a test-only Cleric fixture in the system package). The Rogue sheet
+stores `hitDie: 8` (display label `d8` stays on `ARCHETYPE_LABEL`). The Sorcerer is the
+SRD Level 1 sheet: 8 HP, `hitDie: 6`, AC 12, CHA 16, dagger and light crossbow, two level 1 slots, and
 `sorcererLevel: 1` enabling Innate Sorcery (Bonus Action, 2 uses, +1 save DC, Advantage on spell
 attacks, 10 rounds). Stage 7B (`eval/stage-7b/lib/driver.mjs`) pins `legacySingleActionSorcererSheet()`
 (`sorcererLevel: 0`) to preserve its frozen round-per-action audit assumption. `createCliSession`
 validates every spell id against the catalog. `/sheet` shows spell attack, save DC, cantrips,
 prepared spells, and slots left. `/act A# [T#] [T#] [T#]` names up to three targets (area spells,
-Magic Missile); `/undo` restores spent slots, feature uses, effects, budget, and RNG with that player step.
+Magic Missile); `/undo` restores spent slots, feature uses, effects, budget, Hit Dice, and RNG
+with that player step. `/rest short [n]` and `/rest long` are one narrated, undoable procedure
+each; tests live in `apps/cli/src/rest.test.ts`.
 
 ## Combat
 
