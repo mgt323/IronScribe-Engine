@@ -12,6 +12,8 @@ import type { MonsterAction } from '../catalog/schema-monster.js';
 import { readMonsterSnapshot } from '../catalog/spawn.js';
 import { readEncounter } from './combat.js';
 import { entityOf } from './deal-damage.js';
+import { addEffect } from './effects.js';
+import { INNATE_SORCERY_ID, resolveInnateSorcery } from './features.js';
 import type { EncounterState } from './initiative.js';
 import { resolveAttack } from './resolve-attack.js';
 import { resolveMultiattack } from './resolve-multiattack.js';
@@ -38,6 +40,26 @@ function dispatch(
   const actor = entityOf(state, request.actorId);
   if (request.action.actionId === 'combat:end-turn') {
     return { events: [], facts: [{ key: 'turn', text: `${actor.name} ends their turn` }] };
+  }
+  if (request.action.actionId === 'combat:dodge') {
+    const added = addEffect(state, {
+      kind: 'dodge',
+      label: 'Dodge',
+      sourceId: actor.id,
+      targetIds: [actor.id],
+      concentration: false,
+      expires: { on: 'startOfTurn', actorId: actor.id, rounds: 1 },
+      clearsOnEncounterEnd: true,
+      clearsOnIncapacitated: true,
+      clearsOnRest: true,
+    });
+    return {
+      events: added.events,
+      facts: [{ key: 'effect', text: `${actor.name} takes the Dodge action` }, ...added.facts],
+    };
+  }
+  if (request.action.actionId === INNATE_SORCERY_ID) {
+    return resolveInnateSorcery(state, actor.id);
   }
   if (request.action.actionId.startsWith(SPELL_PREFIX)) {
     return resolveSpell(state, request, rng, catalog);

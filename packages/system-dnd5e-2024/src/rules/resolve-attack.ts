@@ -13,9 +13,10 @@ import { readMonsterSnapshot } from '../catalog/spawn.js';
 import type { MonsterAction } from '../catalog/schema-monster.js';
 import { attackRoll, weaponAttackBonus } from './attack.js';
 import { readCharacter } from './character.js';
-import { readConditions } from './conditions.js';
+import { readConditions, isIncapacitated } from './conditions.js';
 import { readCreature } from './creature.js';
 import { dealDamage, entityOf } from './deal-damage.js';
+import { hasEffect, rollBlessBonus } from './effects.js';
 import { breakHideEvents } from './hide.js';
 import { sneakAttackApplies, sneakAttackEvents, sneakDiceFor } from './sneak-attack.js';
 import { rollMonsterDamage, rollWeaponDamage, type DamagePart } from './damage.js';
@@ -26,6 +27,8 @@ export interface PendingAttack {
   rollDamage(critical: boolean, hadAdvantage: boolean): DamagePart[];
   /** Sneak Attack d6 count when this is a Rogue's finesse or ranged weapon attack. */
   readonly sneakDice?: number;
+  /** Grants Advantage on the attack roll (e.g. Innate Sorcery on spell attacks). */
+  readonly advantage?: boolean;
 }
 
 function weaponAttack(
@@ -72,16 +75,27 @@ export function attackOnce(
   const defender = entityOf(state, defenderId);
   const defenderView = readCreature(defender, catalog);
 
+  const targetConditions = readConditions(defender);
+  const targetDodging =
+    hasEffect(state, defender.id, 'dodge') && !isIncapacitated(targetConditions);
+  const bless = rollBlessBonus(state, attacker.id, rng);
   const result = attackRoll(rng, {
     bonus: pending.bonus,
     ac: defenderView.ac,
     attackKind: pending.attackKind,
     attacker: readConditions(attacker),
-    target: readConditions(defender),
+    target: targetConditions,
+    ...(pending.advantage ? { advantage: true } : {}),
+    ...(targetDodging ? { disadvantage: true } : {}),
+    extraBonus: bless.bonus,
   });
   const outcome = !result.hit ? 'miss' : result.critical ? 'critical hit' : 'hit';
+  const note = bless.note ? ` ${bless.note}` : '';
   const facts: Fact[] = [
-    { key: 'attack', text: `${String(result.total)} vs AC ${String(result.ac)}, ${outcome}` },
+    {
+      key: 'attack',
+      text: `${String(result.total)} vs AC ${String(result.ac)}, ${outcome}${note}`,
+    },
   ];
   const revealed = breakHideEvents(attacker);
   if (!result.hit) return { events: revealed, facts };
@@ -91,7 +105,14 @@ export function attackOnce(
     ? sneakAttackEvents(state, attacker, pending.sneakDice ?? 0, result.critical, rng, parts)
     : null;
   if (sneak) facts.push(sneak.fact);
-  const dealt = dealDamage(state, defender.id, sneak?.parts ?? parts, result.critical, catalog);
+  const dealt = dealDamage(
+    state,
+    defender.id,
+    sneak?.parts ?? parts,
+    result.critical,
+    catalog,
+    rng,
+  );
   facts.push(...dealt.facts);
   return { events: [...dealt.events, ...(sneak?.events ?? []), ...revealed], facts };
 }

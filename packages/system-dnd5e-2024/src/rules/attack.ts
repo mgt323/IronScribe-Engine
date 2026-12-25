@@ -13,6 +13,7 @@ export interface AttackInput {
   readonly target: ConditionState;
   readonly advantage?: boolean;
   readonly disadvantage?: boolean;
+  readonly extraBonus?: number;
 }
 
 export interface AttackResult {
@@ -73,7 +74,7 @@ export function attackRoll(rng: Rng, input: AttackInput): AttackResult {
   const hadAdvantage = effects.advantage || input.advantage === true;
   const hadDisadvantage = effects.disadvantage || input.disadvantage === true;
   const mode = resolveRollMode({ advantage: hadAdvantage, disadvantage: hadDisadvantage });
-  const modifier = input.bonus - effects.penalty;
+  const modifier = input.bonus + (input.extraBonus ?? 0) - effects.penalty;
   const rolled = rollD20(rng, { mode, modifier });
   const natural20 = rolled.natural === 20;
   const natural1 = rolled.natural === 1;

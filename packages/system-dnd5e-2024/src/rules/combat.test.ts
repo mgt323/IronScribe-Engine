@@ -12,6 +12,7 @@ import { loadCatalog } from '../catalog/catalog.js';
 import { monsterToEntity } from '../catalog/spawn.js';
 import { characterToEntity } from './character.js';
 import { combatPhase, dndTurnEnd, readEncounter } from './combat.js';
+import { addEffect, hasEffect, readEffects } from './effects.js';
 import { createDnd5eSystem } from './system.js';
 import { sampleCharacter } from './testing/sample.js';
 
@@ -262,5 +263,137 @@ describe('combat steps', () => {
     engine.runProcedure('t', { kind: 'endEncounter' });
     expect(readEncounter(engine.state)).toBeNull();
     expect(system.nextCombatStep?.(engine.state, 'hero')).toBeNull();
+  });
+
+  describe('timed effects at combat turn and round boundaries (8C.03)', () => {
+    const dodgeOn = (actorId: string, on: 'startOfTurn' | 'endOfTurn', rounds = 1) => ({
+      kind: 'dodge' as const,
+      label: 'Dodge',
+      sourceId: actorId,
+      targetIds: [actorId],
+      concentration: false,
+      expires: { on, actorId, rounds },
+      clearsOnEncounterEnd: true,
+      clearsOnIncapacitated: true,
+      clearsOnRest: true,
+    });
+
+    it('ticks outgoing endOfTurn and incoming startOfTurn in order with undo/redo', () => {
+      let state = scene(['hero', 'goblin_1'], [hero(), gob('goblin_1')]);
+      state = applyEvents(state, addEffect(state, dodgeOn('hero', 'endOfTurn', 1)).events);
+      state = applyEvents(state, addEffect(state, dodgeOn('goblin_1', 'startOfTurn', 1)).events);
+
+      const engine = createEngine({ system, initialState: state });
+      const res = engine.runProcedure('advance', { kind: 'advanceTurn' });
+      expect(res.facts.some((f) => f.text.includes('Hero'))).toBe(true);
+      expect(res.facts.some((f) => f.text.includes('Goblin Warrior'))).toBe(true);
+      expect(readEffects(engine.state)).toEqual([]);
+
+      expect(engine.undo()).not.toBeNull();
+      expect(hasEffect(engine.state, 'hero', 'dodge')).toBe(true);
+      expect(hasEffect(engine.state, 'goblin_1', 'dodge')).toBe(true);
+
+      expect(engine.redo()).not.toBeNull();
+      expect(readEffects(engine.state)).toEqual([]);
+    });
+
+    it('ticks outgoing endOfTurn for the final actor and round wrap ticks index-0 once', () => {
+      let state = scene(['hero', 'goblin_1'], [hero(), gob('goblin_1')], 1);
+      state = applyEvents(state, addEffect(state, dodgeOn('goblin_1', 'endOfTurn', 1)).events);
+      state = applyEvents(state, addEffect(state, dodgeOn('hero', 'startOfTurn', 1)).events);
+
+      const engine = createEngine({ system, initialState: state });
+      engine.runProcedure('end-gob', { kind: 'advanceTurn' });
+      expect(hasEffect(engine.state, 'goblin_1', 'dodge')).toBe(false);
+      // Still at sentinel index 2; hero has not started yet.
+      expect(hasEffect(engine.state, 'hero', 'dodge')).toBe(true);
+
+      engine.runProcedure('next-round', { kind: 'advanceRound' });
+      expect(hasEffect(engine.state, 'hero', 'dodge')).toBe(false);
+    });
+
+    it('does not tick startOfTurn for gone or dead characters, but does tick dying 0-HP actors', () => {
+      const deadHero = characterToEntity(sampleCharacter(), 'hero', { name: 'Hero' });
+      const deadState = applyEvents(
+        scene(
+          ['goblin_1', 'hero'],
+          [
+            gob('goblin_1'),
+            {
+              ...deadHero,
+              hp: { current: 0, max: 10 },
+              system: {
+                ...deadHero.system,
+                deathSaves: { successes: 0, failures: 3, stable: false, dead: true },
+              },
+            },
+          ],
+        ),
+        [],
+      );
+      const withDeadBuff = applyEvents(
+        deadState,
+        addEffect(deadState, dodgeOn('hero', 'startOfTurn', 1)).events,
+      );
+      const eDead = createEngine({ system, initialState: withDeadBuff });
+      eDead.runProcedure('adv', { kind: 'advanceTurn' });
+      expect(hasEffect(eDead.state, 'hero', 'dodge')).toBe(true);
+
+      const goneState = scene(
+        ['goblin_1', 'hero'],
+        [gob('goblin_1'), { ...hero(), proximity: 'gone' }],
+      );
+      const withGoneBuff = applyEvents(
+        goneState,
+        addEffect(goneState, dodgeOn('hero', 'startOfTurn', 1)).events,
+      );
+      const eGone = createEngine({ system, initialState: withGoneBuff });
+      eGone.runProcedure('adv', { kind: 'advanceTurn' });
+      expect(hasEffect(eGone.state, 'hero', 'dodge')).toBe(true);
+
+      const dyingHero: Entity = {
+        ...hero(),
+        hp: { current: 0, max: 10 },
+        system: {
+          ...hero().system,
+          conditions: { ids: ['unconscious'], exhaustion: 0 },
+          deathSaves: { successes: 0, failures: 0, stable: false, dead: false },
+        },
+      };
+      const dyingState = scene(['goblin_1', 'hero'], [gob('goblin_1'), dyingHero]);
+      const withDyingBuff = applyEvents(
+        dyingState,
+        addEffect(dyingState, dodgeOn('hero', 'startOfTurn', 1)).events,
+      );
+      const eDying = createEngine({ system, initialState: withDyingBuff });
+      eDying.runProcedure('adv', { kind: 'advanceTurn' });
+      expect(hasEffect(eDying.state, 'hero', 'dodge')).toBe(false);
+    });
+
+    it('clears only clearsOnEncounterEnd effects on endEncounter; minute buffs persist', () => {
+      const deadGob = gob('goblin_1', { hp: { current: 0, max: 10 } });
+      let state = scene(['hero', 'goblin_1'], [hero(), deadGob]);
+      state = applyEvents(state, addEffect(state, dodgeOn('hero', 'startOfTurn', 1)).events);
+      state = applyEvents(
+        state,
+        addEffect(state, {
+          kind: 'innate-sorcery',
+          label: 'Innate Sorcery',
+          sourceId: 'hero',
+          targetIds: ['hero'],
+          concentration: false,
+          expires: { on: 'startOfTurn', actorId: 'hero', rounds: 10 },
+          clearsOnEncounterEnd: false,
+          clearsOnIncapacitated: false,
+          clearsOnRest: true,
+        }).events,
+      );
+
+      const engine = createEngine({ system, initialState: state });
+      const res = engine.runProcedure('end', { kind: 'endEncounter' });
+      expect(res.facts.some((f) => f.key === 'effect' && f.text.includes('Dodge'))).toBe(true);
+      expect(hasEffect(engine.state, 'hero', 'dodge')).toBe(false);
+      expect(hasEffect(engine.state, 'hero', 'innate-sorcery')).toBe(true);
+    });
   });
 });

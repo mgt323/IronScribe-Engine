@@ -12,9 +12,10 @@ import type { Catalog } from '../catalog/catalog.js';
 import type { Ability } from '../catalog/schema.js';
 import type { MonsterAction } from '../catalog/schema-monster.js';
 import { savingThrow } from './checks.js';
-import { readConditions } from './conditions.js';
+import { isIncapacitated, readConditions, rollEffects } from './conditions.js';
 import { readCreature } from './creature.js';
 import { dealDamage, entityOf } from './deal-damage.js';
+import { hasEffect, rollBlessBonus } from './effects.js';
 import { rollMonsterDamage, type DamagePart } from './damage.js';
 import { ABILITY_LABEL } from './modifiers.js';
 
@@ -60,19 +61,31 @@ export function resolveSaveEffect(
   for (const id of new Set(targetIds)) {
     const target = entityOf(running, id);
     if (target.hp.current <= 0) continue;
+    const conditions = readConditions(target);
+    const autoFail = rollEffects({
+      kind: 'save',
+      ability: effect.ability,
+      conditions,
+    }).autoFail;
+    const bless = autoFail ? { bonus: 0, note: null } : rollBlessBonus(running, id, rng);
+    const dodgeAdvantage =
+      effect.ability === 'dex' && hasEffect(running, id, 'dodge') && !isIncapacitated(conditions);
     const result = savingThrow(rng, {
       bonus: readCreature(target, catalog).saveBonus(effect.ability),
       dc: effect.dc,
-      conditions: readConditions(target),
+      conditions,
       ability: effect.ability,
+      ...(dodgeAdvantage ? { advantage: true } : {}),
+      extraBonus: bless.bonus,
     });
     const label = `${id} ${ABILITY_LABEL[effect.ability]} save`;
     const outcome = result.success ? 'success' : 'failure';
+    const note = bless.note ? ` ${bless.note}` : '';
     facts.push({
       key: 'save',
       text: result.autoFail
         ? `${label} auto-fail vs DC ${String(effect.dc)}`
-        : `${label} ${String(result.total)} vs DC ${String(effect.dc)}, ${outcome}`,
+        : `${label} ${String(result.total)} vs DC ${String(effect.dc)}, ${outcome}${note}`,
     });
     const taken = result.success
       ? effect.onSuccess === 'half'
@@ -80,7 +93,7 @@ export function resolveSaveEffect(
         : []
       : effect.parts;
     if (taken.length === 0) continue;
-    const dealt = dealDamage(running, id, taken, false, catalog);
+    const dealt = dealDamage(running, id, taken, false, catalog, rng);
     events.push(...dealt.events);
     facts.push(...dealt.facts);
     running = applyEvents(running, dealt.events);

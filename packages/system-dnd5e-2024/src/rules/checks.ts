@@ -10,6 +10,7 @@ export interface D20TestInput {
   readonly ability: Ability;
   readonly advantage?: boolean;
   readonly disadvantage?: boolean;
+  readonly extraBonus?: number;
 }
 
 export interface CheckResult {
@@ -29,7 +30,7 @@ function runTest(kind: 'check' | 'save', rng: Rng, input: D20TestInput): CheckRe
     advantage: effects.advantage || input.advantage === true,
     disadvantage: effects.disadvantage || input.disadvantage === true,
   });
-  const modifier = input.bonus - effects.penalty;
+  const modifier = input.bonus + (input.extraBonus ?? 0) - effects.penalty;
   if (effects.autoFail) {
     return {
       mode,

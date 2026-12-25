@@ -13,7 +13,8 @@ import { loadCatalog } from '../catalog/catalog.js';
 import { monsterToEntity } from '../catalog/spawn.js';
 import { characterToEntity } from './character.js';
 import { readDeathSaves } from './death-saves.js';
-import { readSlotsUsed } from './spell-data.js';
+import { concentratingEffect, hasEffect, readEffects } from './effects.js';
+import { EFFECT_SPELLS, readSlotsUsed } from './spell-data.js';
 import { dartAllocation } from './spells.js';
 import { createDnd5eSystem } from './system.js';
 import { clericSheet, sorcererSheet } from './testing/sample.js';
@@ -285,5 +286,137 @@ describe('healing spells (Cleric fixture)', () => {
       targets: [],
     };
     expect(() => system.resolve(state, request, createScriptedRng([1, 1]))).toThrow(EngineError);
+  });
+});
+
+describe('Bless spell (8C.11)', () => {
+  const blessCaster = (extra: Partial<Parameters<typeof clericSheet>[0]> = {}) =>
+    characterToEntity(
+      clericSheet({
+        preparedSpells: ['bless', 'cure-wounds', 'mage-hand'],
+        spellSlots: { '1': 2 },
+        ...extra,
+      }),
+      'hero',
+      { name: 'Cleric' },
+    );
+
+  it('every EFFECT_SPELLS id exists in the catalog, reaches the menu, and unrelated text-only spells stay blocked', () => {
+    for (const id of EFFECT_SPELLS) {
+      expect(catalog.spells.get(id)).toBeDefined();
+    }
+    const state = scene(blessCaster());
+    const menu = system.availableActions(state, 'hero');
+    expect(menu.actions.some((a) => a.actionId === 'spell:bless')).toBe(true);
+    expect(menu.actions.some((a) => a.actionId === 'spell:mage-hand')).toBe(false);
+    // Solo caster: self is appended last and is the only Bless target
+    expect(menu.targets.map((t) => t.entityId)).toEqual(['hero']);
+    const bless = menu.actions.find((a) => a.actionId === 'spell:bless');
+    expect(bless?.maxTargets).toBe(3);
+    expect(bless?.validTargets).toEqual(['T1']);
+    // Non-Bless targeted moves must NOT include self
+    expect(menu.actions.some((a) => a.actionId === 'weapon:mace')).toBe(false);
+    expect(menu.actions.some((a) => a.actionId === 'spell:cure-wounds')).toBe(false);
+  });
+
+  it('restricts Bless validTargets to standing engaged allies and self', () => {
+    const ally = characterToEntity(sorcererSheet(), 'ally', { name: 'Ally' });
+    const friendly = {
+      ...monster('goblin-warrior', 'guard'),
+      name: 'Guard',
+      system: { ...monster('goblin-warrior', 'guard').system, attitude: 'friendly' },
+    };
+    const hostile = {
+      ...monster('ogre', 'ogre_1'),
+      system: { ...monster('ogre', 'ogre_1').system, attitude: 'hostile' },
+    };
+    const neutral = {
+      ...monster('ogre', 'neutral_1'),
+      system: { ...monster('ogre', 'neutral_1').system, attitude: 'neutral' },
+    };
+    const downed: Entity = {
+      ...characterToEntity(sorcererSheet(), 'downed', { name: 'Downed' }),
+      hp: { current: 0, max: 8 },
+      system: {
+        ...characterToEntity(sorcererSheet(), 'downed', { name: 'Downed' }).system,
+        conditions: { ids: ['unconscious'], exhaustion: 0 },
+        deathSaves: { successes: 0, failures: 0, stable: false, dead: false },
+      },
+    };
+    const nearby: Entity = {
+      ...characterToEntity(sorcererSheet(), 'near', { name: 'Nearby' }),
+      proximity: 'nearby',
+    };
+    const state = scene(blessCaster(), ally, friendly, hostile, neutral, downed, nearby);
+    const menu = system.availableActions(state, 'hero');
+    // Self is appended last
+    expect(menu.targets.at(-1)?.entityId).toBe('hero');
+    const bless = menu.actions.find((a) => a.actionId === 'spell:bless')!;
+    const blessTargetIds = (bless.validTargets ?? []).map(
+      (alias) => menu.targets.find((t) => t.alias === alias)?.entityId,
+    );
+    expect(blessTargetIds).toEqual(['ally', 'guard', 'hero']);
+
+    // Targeted Cure Wounds excludes self
+    const cw = menu.actions.find((a) => a.actionId === 'spell:cure-wounds')!;
+    const cwTargetIds = (cw.validTargets ?? []).map(
+      (alias) => menu.targets.find((t) => t.alias === alias)?.entityId,
+    );
+    expect(cwTargetIds).not.toContain('hero');
+  });
+
+  it('spends a slot, breaks Hide, stores 1-3 distinct targets with Concentration, and replaces on recast', () => {
+    const ally1 = characterToEntity(sorcererSheet(), 'ally1', { name: 'Ally 1' });
+    const ally2 = characterToEntity(sorcererSheet(), 'ally2', { name: 'Ally 2' });
+    const hiddenCaster: Entity = {
+      ...blessCaster(),
+      system: {
+        ...blessCaster().system,
+        conditions: { ids: ['invisible'], exhaustion: 0 },
+        hiddenStealthDc: 15,
+      },
+    };
+    const state = scene(hiddenCaster, ally1, ally2);
+    const menu = system.availableActions(state, 'hero');
+    const bless = menu.actions.find((a) => a.actionId === 'spell:bless')!;
+    const targets = menu.targets;
+    const res1 = system.resolve(
+      state,
+      {
+        actorId: 'hero',
+        action: bless,
+        target: targets[0]!,
+        targets: [targets[0]!, targets[1]!, targets[2]!],
+      },
+      createScriptedRng([]),
+    );
+    const s1 = applyEvents(state, res1.events, system);
+    expect(readSlotsUsed(s1.entities['hero']!)).toEqual({ '1': 1 });
+    expect(s1.entities['hero']?.system['hiddenStealthDc']).toBeNull();
+    expect(hasEffect(s1, 'hero', 'bless')).toBe(true);
+    expect(hasEffect(s1, 'ally1', 'bless')).toBe(true);
+    expect(hasEffect(s1, 'ally2', 'bless')).toBe(true);
+    expect(concentratingEffect(s1, 'hero')?.expires).toEqual({
+      on: 'startOfTurn',
+      actorId: 'hero',
+      rounds: 10,
+    });
+
+    // Recast replaces previous Bless with deduplicated targets
+    const res2 = system.resolve(
+      s1,
+      {
+        actorId: 'hero',
+        action: bless,
+        target: targets[2]!,
+        targets: [targets[2]!, targets[2]!],
+      },
+      createScriptedRng([]),
+    );
+    expect(res2.facts.some((f) => f.key === 'concentration')).toBe(true);
+    const s2 = applyEvents(s1, res2.events, system);
+    expect(readEffects(s2)).toHaveLength(1);
+    expect(readEffects(s2)[0]?.targetIds).toEqual(['hero']);
+    expect(hasEffect(s2, 'ally1', 'bless')).toBe(false);
   });
 });

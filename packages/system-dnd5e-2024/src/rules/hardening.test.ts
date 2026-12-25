@@ -215,6 +215,7 @@ describe('Stage 7 hardening: D&D rules', () => {
       [{ type: 'fire', amount: 10 }],
       false,
       catalog,
+      createScriptedRng([]),
     );
     expect(immune.facts.map((f) => f.key)).toEqual(['damage']);
     expect(immune.facts[0]?.text).toBe('0 fire (immunity)');

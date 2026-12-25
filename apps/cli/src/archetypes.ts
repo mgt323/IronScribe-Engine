@@ -62,8 +62,7 @@ export const SORCERER_ALLOWLIST: ReadonlySet<string> = new Set([
 /**
  * SRD 5.2.1 Level 1 Sorcerer. Hit die d6, so hpMax is 6 + Constitution modifier (+2) = 8.
  * Unarmored AC is 10 + Dexterity (+2) = 12. Spellcasting uses Charisma: four cantrips, two
- * prepared 1st-level spells, two 1st-level slots. Innate Sorcery and other class features
- * that need a duration are not modelled yet.
+ * prepared 1st-level spells, two 1st-level slots. Innate Sorcery is enabled (`sorcererLevel: 1`).
  */
 export function defaultSorcererSheet(): Character {
   return Character.parse({
@@ -79,6 +78,7 @@ export function defaultSorcererSheet(): Character {
     armor: null,
     shield: false,
     hpMax: 8,
+    sorcererLevel: 1,
     spellcastingAbility: 'cha',
     cantrips: ['fire-bolt', 'ray-of-frost', 'mage-hand', 'prestidigitation'],
     preparedSpells: ['burning-hands', 'magic-missile'],

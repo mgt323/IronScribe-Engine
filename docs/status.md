@@ -11,7 +11,7 @@
 | 5     | LLM providers + eval                              | Done        |
 | 6     | CLI play                                          | Done        |
 | 7     | Encounters (7A, 7B, 7C + hardening pass done)     | Done        |
-| 8     | Core rules & action economy (8A–8B done; 8C next) | In progress |
+| 8     | Core rules & action economy (8A–8C done; 8D next) | In progress |
 | 9     | Web UI                                            | Not started |
 | 10    | Campaign memory                                   | Not started |
 | 11    | Desktop shell                                     | Not started |
@@ -367,7 +367,7 @@ Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-
 
 ## Stage 8B notes (multi-step action economy)
 
-Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-ui-boundary.md). **8A and 8B done. Stage 8 in progress. 8C next.** Stage 8 is not done.
+Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-ui-boundary.md). **8A and 8B done.**
 
 - Optional `ActionCost` and `TurnBudget` on the shared menu. `true` on a budget field means usable now. `turnEnd` returning `null` leaves the player in control
 - Character menus price weapons as Action and spells from `castingTime`. One spell slot per turn. The active character keeps the turn while a legal non-End-Turn move remains; End Turn, or no remaining legal move, advances combat. A default Rogue still finishes in one step
@@ -380,4 +380,22 @@ Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-
   - `eval:7b -- --provider oracle`: **PASS 100%** (26/26 counted, 0 skipped, 0 invariant violations)
   - `eval:7c -- --provider oracle`: **PASS 100%** (33/33 counted, 0 skipped, 0 invariant violations)
 - Still open after 8B: timed effects (8C), rests (8D), UI boundary / `lastTargetId` undo sync (8E), deferred P1-7 mechanics, cover/obscurement
-  - 8C note (`packages/system-dnd5e-2024/src/rules/menu.ts`): `hasHeal` is derived from `menuSpells` (which filters on `turnSpellSlotUsed`, not `turnBonusUsed`). Harmless in 8B because `healing-word` always sets both flags, but once non-slot Bonus Actions exist in 8C, filter `spells` by `remainingThisTurn` before computing `hasHeal` so a spent Bonus Action cannot unlock downed-ally targets for a Bonus Action heal
+  - 8C note (`packages/system-dnd5e-2024/src/rules/menu.ts`): `hasHeal` is derived from `menuSpells` (which filters on `turnSpellSlotUsed`, not `turnBonusUsed`). Resolved in 8C.07 below
+
+## Stage 8C notes (timed effects, turn boundaries & Concentration)
+
+Approved design: [stage-8-core-rules-and-ui-boundary.md](stage-8-core-rules-and-ui-boundary.md). **8A–8C done, 8D next. Stage 8 in progress.**
+
+- Event-sourced timed effect registry in `state.system.effects` (`effects.ts`): strict Zod schemas `EffectExpiry` / `TimedEffect`, deterministic gap-filling IDs `eff:<kind>:<sourceId>:<n>`, one Concentration per source (`addEffect` replaces, `dropConcentration` removes). Four readers and both schemas exported from `@iron-scribe/system-dnd5e-2024`
+- Expiry & cleanup helpers: `tickEffects`, `clearIncapacitatedEffects`, `clearEncounterEndEffects`, `clearRestEffects`. `combat.ts` ticks outgoing `endOfTurn` → `hydraTurnEnd` → incoming `startOfTurn` (skipping `gone` and `isDead`, ticking dying 0-HP actors). `advanceRound` ticks index 0. `endEncounter` and `death-save-roll.ts` solo recovery clear `clearsOnEncounterEnd` effects only
+- Roll support & Concentration: optional `extraBonus` on `AttackInput` / `D20TestInput`; `rollBlessBonus` draws one `1d4` before the d20 on attacks, saves, and death saves (no stacking, skipped on auto-fails and checks). `dealDamage` takes a required final `rng: Rng` and resolves Concentration saves (`DC = Math.max(10, Math.floor(total / 2))`) or incapacitation cleanup after positive damage. `exhaustionOutcome` accepts optional `state` to clear owned Concentration and Dodge on Exhaustion 6
+- `menu.ts` closes the 8B `hasHeal` follow-up by filtering active character spells by `spellCost` and `remainingThisTurn` before computing `hasHeal`. Dodge (`combat:dodge`) is offered on-turn as a targetless Action before End Turn
+- `Character.sorcererLevel` (default 0), `FEATURE_SPECS`, `usesLeft` / `useFeatureEvents`, Innate Sorcery (`feature:innate-sorcery`, Bonus Action, 2 uses, 10 rounds, +1 save DC and spell-attack Advantage), and Bless (`EFFECT_SPELLS`, 1–3 distinct standing engaged allies including self, Concentration, 10 rounds)
+- CLI: `defaultSorcererSheet()` enables `sorcererLevel: 1` with multi-step `/undo` and `/redo` verified in `apps/cli/src/sorcerer.test.ts`. Stage 7B (`apps/cli/eval/stage-7b/lib/driver.mjs`) pins `legacySingleActionSorcererSheet()` (`sorcererLevel: 0`) to keep its frozen round-per-action audit assumption
+- Verification for this 8C run (oracle only; no live-model eval):
+  - `pnpm check`: **PASS** — 63 test files, 562 tests (includes solo-recovery cleanup, Multiattack Concentration drop, and `stage8c-replay.test.ts` undo/redo + RNG-replay coverage)
+  - `pnpm --filter @iron-scribe/cli build`: **PASS**
+  - `eval:7a -- --provider oracle`: **PASS 100%** (25/25 counted, 0 skipped, 0 invariant violations)
+  - `eval:7b -- --provider oracle`: **PASS 100%** (26/26 counted, 0 skipped, 0 invariant violations)
+  - `eval:7c -- --provider oracle`: **PASS 100%** (33/33 counted, 0 skipped, 0 invariant violations)
+- Still open after 8C: rests & Hit Dice (8D), UI boundary / `lastTargetId` undo sync (8E), deferred P1-7 mechanics, cover/obscurement

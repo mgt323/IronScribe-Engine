@@ -95,10 +95,13 @@ a name and a backstory. It does not draft scores, hit points, or gear.
 `src/archetypes.ts`: `ARCHETYPES`, `defaultSheet(archetype)`, `SORCERER_ALLOWLIST` (fire-bolt,
 ray-of-frost, mage-hand, prestidigitation, burning-hands, magic-missile; no Sacred Flame or Cure
 Wounds, which are tested with a test-only Cleric fixture in the system package). The Sorcerer is the
-SRD Level 1 sheet: 8 HP, AC 12, CHA 16, dagger and light crossbow, two level 1 slots; Innate Sorcery is
-deferred. `createCliSession` validates every spell id against the catalog. `/sheet` shows spell attack,
-save DC, cantrips, prepared spells, and slots left. `/act A# [T#] [T#] [T#]` names up to three
-targets (area spells, Magic Missile); `/undo` restores spent slots with that player step.
+SRD Level 1 sheet: 8 HP, AC 12, CHA 16, dagger and light crossbow, two level 1 slots, and
+`sorcererLevel: 1` enabling Innate Sorcery (Bonus Action, 2 uses, +1 save DC, Advantage on spell
+attacks, 10 rounds). Stage 7B (`eval/stage-7b/lib/driver.mjs`) pins `legacySingleActionSorcererSheet()`
+(`sorcererLevel: 0`) to preserve its frozen round-per-action audit assumption. `createCliSession`
+validates every spell id against the catalog. `/sheet` shows spell attack, save DC, cantrips,
+prepared spells, and slots left. `/act A# [T#] [T#] [T#]` names up to three targets (area spells,
+Magic Missile); `/undo` restores spent slots, feature uses, effects, budget, and RNG with that player step.
 
 ## Combat
 

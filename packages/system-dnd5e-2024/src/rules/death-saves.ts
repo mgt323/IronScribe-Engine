@@ -1,7 +1,15 @@
-import type { CoreEvent, Entity, EntityId, Fact, Procedure } from '@iron-scribe/engine-core';
+import type {
+  CoreEvent,
+  Entity,
+  EntityId,
+  Fact,
+  GameState,
+  Procedure,
+} from '@iron-scribe/engine-core';
 import { z } from 'zod';
 
 import { conditionEvents, readConditions } from './conditions.js';
+import { clearIncapacitatedEffects } from './effects.js';
 import { breakHideEvents } from './hide.js';
 
 /**
@@ -139,11 +147,17 @@ export function exhaustionOutcome(
   entity: Entity,
   level: number,
   immunities: readonly string[],
+  state?: GameState,
 ): Outcome {
   const events = conditionEvents(entity, { op: 'setExhaustion', level }, immunities);
   const facts: Fact[] =
     level === 6 && events.length > 0
       ? [{ key: 'dead', text: `${entity.id} dies of exhaustion` }]
       : [];
+  if (level === 6 && events.length > 0 && state !== undefined) {
+    const cleared = clearIncapacitatedEffects(state, entity.id, 'dead');
+    events.push(...cleared.events);
+    facts.push(...cleared.facts);
+  }
   return { events, facts };
 }

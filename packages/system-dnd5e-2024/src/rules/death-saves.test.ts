@@ -22,6 +22,7 @@ import {
   readDeathSaves,
   type DeathSaveState,
 } from './death-saves.js';
+import { addEffect, readEffects } from './effects.js';
 import { createDnd5eSystem } from './system.js';
 import { sampleCharacter } from './testing/sample.js';
 
@@ -156,6 +157,55 @@ describe('Death Saving Throw (SRD 5.2.1)', () => {
     expect(readConditions(next.entities['hero'] as Entity).ids).toEqual([]);
     expect(tallyOf(next)).toBeNull();
     expect(next.system['encounter']).toBeNull();
+  });
+
+  it('solo recovery clears clearsOnEncounterEnd effects while keeping minute buffs', () => {
+    const base = applyEvents(
+      scene(hero({ tally: { successes: 2, failures: 0, stable: false, dead: false } }), [
+        { ...monsterToEntity(goblin, 'goblin_1'), system: { attitude: 'hostile' } },
+      ]),
+      [
+        {
+          type: 'state.systemDataSet',
+          key: 'encounter',
+          value: { round: 2, turnIndex: 0, acted: [], order: [{ entityId: 'hero', total: 9 }] },
+        },
+      ],
+    );
+    const withDodge = applyEvents(
+      base,
+      addEffect(base, {
+        kind: 'dodge',
+        label: 'Dodge',
+        sourceId: 'hero',
+        targetIds: ['hero'],
+        concentration: false,
+        expires: { on: 'startOfTurn', actorId: 'hero', rounds: 1 },
+        clearsOnEncounterEnd: true,
+        clearsOnIncapacitated: true,
+        clearsOnRest: true,
+      }).events,
+    );
+    const withBoth = applyEvents(
+      withDodge,
+      addEffect(withDodge, {
+        kind: 'innate-sorcery',
+        label: 'Innate Sorcery',
+        sourceId: 'hero',
+        targetIds: ['hero'],
+        concentration: false,
+        expires: { on: 'startOfTurn', actorId: 'hero', rounds: 10 },
+        clearsOnEncounterEnd: false,
+        clearsOnIncapacitated: false,
+        clearsOnRest: true,
+      }).events,
+    );
+    const { resolution, next } = save(withBoth, [15, 2]);
+    expect(next.system['encounter']).toBeNull();
+    expect(readEffects(next).map((effect) => effect.kind)).toEqual(['innate-sorcery']);
+    expect(
+      resolution.facts.some((fact) => fact.key === 'effect' && /Dodge ends/.test(fact.text)),
+    ).toBe(true);
   });
 
   it('refuses a death save for a hero who is not dying', () => {

@@ -13,9 +13,10 @@ import { ABILITIES, Ability, type Ability as AbilityName } from '../catalog/sche
 import { abilityCheck, savingThrow, skillCheck, type CheckResult } from './checks.js';
 import { PROJECT_DEFAULT_CHECK_DC } from './check-dc.js';
 import { runCombatProcedure } from './combat.js';
-import { readConditions } from './conditions.js';
+import { isIncapacitated, readConditions, rollEffects } from './conditions.js';
 import { readCreature } from './creature.js';
 import { runDeathSave } from './death-save-roll.js';
+import { hasEffect, rollBlessBonus } from './effects.js';
 import { HIDE_DC, hideAllowed, resolveHide, resolveSearch } from './hide.js';
 import { rollInitiative } from './initiative.js';
 import { engageNearbyHostiles, joinEncounter } from './join-encounter.js';
@@ -136,13 +137,27 @@ export function runDndProcedure(
   const view = readCreature(entity, catalog);
   const conditions = readConditions(entity);
   if (input.kind === 'save') {
+    const autoFail = rollEffects({
+      kind: 'save',
+      ability: input.ability,
+      conditions,
+    }).autoFail;
+    const bless = autoFail ? { bonus: 0, note: null } : rollBlessBonus(state, input.actorId, rng);
+    const dodgeAdvantage =
+      input.ability === 'dex' &&
+      hasEffect(state, input.actorId, 'dodge') &&
+      !isIncapacitated(conditions);
     const result = savingThrow(rng, {
       bonus: view.saveBonus(input.ability),
       dc: input.dc,
       conditions,
       ability: input.ability,
+      ...(dodgeAdvantage ? { advantage: true } : {}),
+      extraBonus: bless.bonus,
     });
-    return { events: [], facts: [testFact('save', ABILITY_LABEL[input.ability], result)] };
+    const fact = testFact('save', ABILITY_LABEL[input.ability], result);
+    const text = bless.note ? `${fact.text} ${bless.note}` : fact.text;
+    return { events: [], facts: [{ key: fact.key, text }] };
   }
   if (input.skill === 'stealth' && input.dc === HIDE_DC && hideAllowed(state, input.actorId)) {
     return resolveHide(state, entity, rng, catalog);

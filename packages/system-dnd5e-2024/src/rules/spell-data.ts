@@ -10,6 +10,9 @@ import { abilityModifier, proficiencyBonus } from './modifiers.js';
 /** Action ids: `spell:<id>` (needs a target) and `spell:<id>:self` (a heal on the caster). */
 export const SPELL_PREFIX = 'spell:';
 
+/** Non-damage spells implemented as timed effects (currently Bless). */
+export const EFFECT_SPELLS: ReadonlySet<string> = new Set(['bless']);
+
 const SlotsUsed = z.record(z.string(), z.number().int().min(0));
 
 /** Spent spell slots by level, from `entity.system.spellSlotsUsed`. */
@@ -22,8 +25,9 @@ export function slotsLeft(sheet: Character, used: Record<string, number>, level:
   return (sheet.spellSlots[key] ?? 0) - (used[key] ?? 0);
 }
 
-/** A spell the rules can resolve: an effect with damage, or a heal. Text-only spells are not offered. */
+/** A spell the rules can resolve: an effect spell, an effect with damage, or a heal. Text-only spells are not offered. */
 export function isResolvableSpell(spell: Spell): boolean {
+  if (EFFECT_SPELLS.has(spell.id)) return true;
   if (spell.mechanics === 'text-only') return false;
   if (spell.heal !== null) return true;
   return spell.resolution !== 'none' && spell.damage !== null;
@@ -71,6 +75,7 @@ export function spellDamageDice(spell: Spell, level: number): string {
 
 /** How many targets the menu lets the player name. */
 export function spellMaxTargets(spell: Spell): number {
+  if (EFFECT_SPELLS.has(spell.id)) return 3;
   if (spell.resolution === 'save') return 3;
   if (spell.projectiles !== null) return Math.min(3, spell.projectiles);
   return 1;
