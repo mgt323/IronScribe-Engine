@@ -1,8 +1,11 @@
 import {
+  applyEvents,
   EngineError,
   type CombatStep,
+  type CoreEvent,
   type Entity,
   type EntityId,
+  type Fact,
   type GameState,
   type Procedure,
   type Resolution,
@@ -11,6 +14,7 @@ import {
 import type { Catalog } from '../catalog/catalog.js';
 import { isIncapacitated, readConditions } from './conditions.js';
 import { isDead, isDying } from './death-saves.js';
+import { clearEncounterEndEffects, tickEffects } from './effects.js';
 import type { EncounterState } from './initiative.js';
 import { hydraTurnEnd } from './hydra.js';
 import { buildMenu } from './menu.js';
@@ -163,6 +167,12 @@ function freshTurn(encounter: EncounterState): EncounterState {
   return rest;
 }
 
+function canTickStart(state: GameState, actorId: string | undefined): boolean {
+  if (actorId === undefined) return false;
+  const entity = state.entities[actorId];
+  return entity !== undefined && entity.proximity !== 'gone' && !isDead(entity);
+}
+
 /** `advanceTurn`, `advanceRound` and `endEncounter`: pure state changes, no dice. */
 export function runCombatProcedure(
   state: GameState,
@@ -170,33 +180,71 @@ export function runCombatProcedure(
 ): Resolution {
   const encounter = readEncounter(state);
   if (!encounter) throw new EngineError('invalid_combat_state', 'No active encounter');
-  const set = (value: EncounterState | null, more: Resolution | null = null): Resolution => ({
-    events: [
-      { type: 'state.systemDataSet', key: 'encounter', value: value as never },
-      ...(more?.events ?? []),
-    ],
-    facts: more?.facts ?? [],
+  const setEncounter = (value: EncounterState | null): CoreEvent => ({
+    type: 'state.systemDataSet',
+    key: 'encounter',
+    value: value as never,
   });
   if (kind === 'endEncounter') {
     if (hasLivingHostiles(state)) {
       throw new EngineError('invalid_combat_state', 'Hostile creatures are still standing');
     }
-    return set(null);
+    const cleared = clearEncounterEndEffects(state);
+    return { events: [setEncounter(null), ...cleared.events], facts: cleared.facts };
   }
   if (kind === 'advanceRound') {
     if (encounter.turnIndex < encounter.order.length) {
       throw new EngineError('invalid_combat_state', 'The round is not over');
     }
-    return set({ ...freshTurn(encounter), round: encounter.round + 1, turnIndex: 0, acted: [] });
+    const events: CoreEvent[] = [
+      setEncounter({
+        ...freshTurn(encounter),
+        round: encounter.round + 1,
+        turnIndex: 0,
+        acted: [],
+      }),
+    ];
+    const facts: Fact[] = [];
+    const firstId = encounter.order[0]?.entityId;
+    if (canTickStart(state, firstId) && firstId !== undefined) {
+      const ticked = tickEffects(state, 'startOfTurn', firstId);
+      events.push(...ticked.events);
+      facts.push(...ticked.facts);
+    }
+    return { events, facts };
   }
   const current = encounter.order[encounter.turnIndex];
   if (!current) throw new EngineError('invalid_combat_state', 'Nobody is left to act this round');
-  return set(
-    {
+  const nextIndex = encounter.turnIndex + 1;
+  const events: CoreEvent[] = [
+    setEncounter({
       ...freshTurn(encounter),
-      turnIndex: encounter.turnIndex + 1,
+      turnIndex: nextIndex,
       acted: [...encounter.acted, current.entityId],
-    },
-    hydraTurnEnd(state, current.entityId),
-  );
+    }),
+  ];
+  const facts: Fact[] = [];
+  let running = applyEvents(state, events);
+
+  const outTick = tickEffects(running, 'endOfTurn', current.entityId);
+  if (outTick.events.length > 0 || outTick.facts.length > 0) {
+    events.push(...outTick.events);
+    facts.push(...outTick.facts);
+    running = applyEvents(running, outTick.events);
+  }
+
+  const hydra = hydraTurnEnd(running, current.entityId);
+  if (hydra.events.length > 0 || hydra.facts.length > 0) {
+    events.push(...hydra.events);
+    facts.push(...hydra.facts);
+    running = applyEvents(running, hydra.events);
+  }
+
+  const nextId = encounter.order[nextIndex]?.entityId;
+  if (canTickStart(running, nextId) && nextId !== undefined) {
+    const inTick = tickEffects(running, 'startOfTurn', nextId);
+    events.push(...inTick.events);
+    facts.push(...inTick.facts);
+  }
+  return { events, facts };
 }

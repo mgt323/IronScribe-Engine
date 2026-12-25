@@ -9,6 +9,7 @@ import {
 } from '@iron-scribe/engine-core';
 
 import { conditionEvents, readConditions, rollEffects } from './conditions.js';
+import { clearEncounterEndEffects } from './effects.js';
 import { isInScene } from './scene.js';
 import { readDeathSaves, setDeathSaves, isDying, type DeathSaveState } from './death-saves.js';
 
@@ -100,6 +101,9 @@ export function runDeathSave(state: GameState, actorId: string, rng: Rng): Resol
     const events = wake(entity);
     if (state.system['encounter'] != null) {
       events.push({ type: 'state.systemDataSet', key: 'encounter', value: null });
+      const cleared = clearEncounterEndEffects(state);
+      events.push(...cleared.events);
+      facts.push(...cleared.facts);
     }
     facts.push(
       {
