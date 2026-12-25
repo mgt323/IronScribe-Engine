@@ -30,7 +30,16 @@ export function snapshot(engine) {
   };
 }
 
-const SHEETS = { rogue: defaultAdventurerSheet, sorcerer: defaultSorcererSheet };
+/**
+ * Frozen Stage 7B fixture: keeps `sorcererLevel: 0` so 7B's single-action-per-round
+ * invariant audit continues to match the behavior it was written against once the
+ * default CLI Sorcerer preset enables Innate Sorcery (Bonus Action).
+ */
+export function legacySingleActionSorcererSheet() {
+  return { ...defaultSorcererSheet(), sorcererLevel: 0 };
+}
+
+const SHEETS = { rogue: defaultAdventurerSheet, sorcerer: legacySingleActionSorcererSheet };
 
 export function createCtx({ seed, client, catalog, timeoutMs, heroHp, archetype = 'rogue' }) {
   const session = createCliSession({
