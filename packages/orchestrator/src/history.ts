@@ -14,12 +14,20 @@ import type { RunTurnOptions, TurnLogEntry, TurnResult } from './types.js';
 interface HistoryEntry {
   readonly snapshotBefore: EngineSnapshot;
   readonly snapshotAfter: EngineSnapshot;
+  readonly lastTargetBefore: EntityId | null;
+  readonly lastTargetAfter: EntityId | null;
   readonly logEntry: TurnLogEntry;
 }
 
 /** Per-orchestrator logs, undo/redo stacks, and narration bookkeeping. */
-export function createHistory(options: { engine: Engine; llm: LlmClient; actorId: EntityId }) {
+export function createHistory(options: {
+  engine: Engine;
+  llm: LlmClient;
+  actorId: EntityId;
+  memory?: { lastTargetId: EntityId | null };
+}) {
   const { engine, llm, actorId } = options;
+  const memory = options.memory ?? { lastTargetId: null };
   let logs: TurnLogEntry[] = [];
   let undoStack: HistoryEntry[] = [];
   let redoStack: HistoryEntry[] = [];
@@ -58,6 +66,7 @@ export function createHistory(options: { engine: Engine; llm: LlmClient; actorId
   const finishResolved = async (
     draft: Draft,
     snapBefore: EngineSnapshot,
+    lastTargetBefore: EntityId | null,
     run: RunTurnOptions | undefined,
   ): Promise<TurnResult> => {
     const base: TurnLogEntry = {
@@ -76,6 +85,8 @@ export function createHistory(options: { engine: Engine; llm: LlmClient; actorId
     const entry: HistoryEntry = {
       snapshotBefore: snapBefore,
       snapshotAfter: engine.snapshot(),
+      lastTargetBefore,
+      lastTargetAfter: memory.lastTargetId,
       logEntry: base,
     };
     undoStack = [...undoStack, entry];
@@ -103,6 +114,7 @@ export function createHistory(options: { engine: Engine; llm: LlmClient; actorId
     if (!entry) throw new EngineError('nothing_to_undo', 'Nothing to undo');
     onReady?.();
     engine.restore(entry.snapshotBefore);
+    memory.lastTargetId = entry.lastTargetBefore;
     undoStack = undoStack.slice(0, -1);
     redoStack = [...redoStack, entry];
   };
@@ -112,6 +124,7 @@ export function createHistory(options: { engine: Engine; llm: LlmClient; actorId
     if (!entry) throw new EngineError('nothing_to_redo', 'Nothing to redo');
     onReady?.();
     engine.restore(entry.snapshotAfter);
+    memory.lastTargetId = entry.lastTargetAfter;
     redoStack = redoStack.slice(0, -1);
     undoStack = [...undoStack, entry];
   };

@@ -144,6 +144,25 @@ export function rebindRequest(
   };
 }
 
+/** Rebinds against the current menu, remembers the first legal target only on success. */
+export function performBound(
+  engine: Engine,
+  actorId: EntityId,
+  request: ActionRequest,
+  menuBefore: ActionMenu,
+  memory: { lastTargetId: EntityId | null },
+): Fact[] {
+  const bound = rebindRequest(engine, request, menuBefore);
+  if (bound === null) return [];
+  const aimed =
+    bound.targetAlias !== null
+      ? engine.menu(actorId).targets.find((target) => target.alias === bound.targetAlias)
+      : undefined;
+  const commit = engine.perform(bound);
+  if (aimed) memory.lastTargetId = aimed.entityId;
+  return [...commit.facts];
+}
+
 /** Rolls the system's opening procedure (initiative) before the first targeted action. */
 export function openEncounter(engine: Engine, system: RuleSystem, actorId: EntityId): Fact[] {
   const procedure = system.encounterStart?.(engine.state, actorId) ?? null;
