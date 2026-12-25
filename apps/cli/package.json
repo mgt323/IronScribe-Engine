@@ -19,7 +19,8 @@
     "test": "vitest run",
     "eval:7a": "node eval/stage-7a/run.mjs",
     "eval:7b": "node eval/stage-7b/run.mjs",
-    "eval:7c": "node eval/stage-7c/run.mjs"
+    "eval:7c": "node eval/stage-7c/run.mjs",
+    "eval:8": "node eval/stage-8/run.mjs"
   },
   "dependencies": {
     "@iron-scribe/engine-core": "workspace:*",

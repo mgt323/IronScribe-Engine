@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createScriptedLlmClient, toFlatJsonSchema } from '@iron-scribe/llm';
+import { createScriptedLlmClient, toFlatJsonSchema, type LlmClient } from '@iron-scribe/llm';
 import {
   PROJECT_DEFAULT_CHECK_DC,
   buildDndUiView,
@@ -313,16 +313,16 @@ describe('cli play', () => {
       { text: 'Initiative.' },
       { text: 'Innate.' },
     ]);
-    const llm = {
-      generateObject: (req: Parameters<typeof baseLlm.generateObject>[0]) => {
+    const llm: LlmClient = {
+      generateObject: (req) => {
         calls += 1;
         return baseLlm.generateObject(req);
       },
-      generateText: (req: Parameters<typeof baseLlm.generateText>[0]) => {
+      generateText: (req) => {
         calls += 1;
         return baseLlm.generateText(req);
       },
-      streamText: (req: Parameters<typeof baseLlm.streamText>[0]) => {
+      streamText: (req) => {
         calls += 1;
         return baseLlm.streamText(req);
       },
