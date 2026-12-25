@@ -42,6 +42,7 @@ export function defaultAdventurerSheet(): Character {
     armor: 'leather-armor',
     shield: false,
     hpMax: 10,
+    hitDie: 8,
     rogueLevel: 1,
   });
 }
@@ -78,6 +79,7 @@ export function defaultSorcererSheet(): Character {
     armor: null,
     shield: false,
     hpMax: 8,
+    hitDie: 6,
     sorcererLevel: 1,
     spellcastingAbility: 'cha',
     cantrips: ['fire-bolt', 'ray-of-frost', 'mage-hand', 'prestidigitation'],
