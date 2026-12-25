@@ -50,6 +50,49 @@ export function useActionEvents(entity: Entity, action: MonsterAction): CoreEven
   return [{ type: 'entity.systemDataSet', entityId: entity.id, key: 'usage', value: next }];
 }
 
+function sameUsage(left: UsageState, right: UsageState): boolean {
+  if (left.expended.length !== right.expended.length) return false;
+  if (!left.expended.every((id, index) => id === right.expended[index])) return false;
+  const leftKeys = Object.keys(left.counts);
+  const rightKeys = Object.keys(right.counts);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every(
+    (key, index) => key === rightKeys[index] && left.counts[key] === right.counts[key],
+  );
+}
+
+/**
+ * Clear usage due on the requested rest. Short Rest drops known `perRest` ids and
+ * short feature counts. Long Rest also drops `perDay` and long feature counts.
+ * Recharge ids, unknown keys, and retained order stay. One event, or none.
+ */
+export function resetUsageEvents(
+  entity: Entity,
+  cadence: 'short' | 'long',
+  featureCadence: Readonly<Record<string, 'short' | 'long'>>,
+): CoreEvent[] {
+  const usage = readUsage(entity);
+  const perRest = new Set<string>();
+  const perDay = new Set<string>();
+  if (entity.system['monster'] !== undefined) {
+    for (const action of readMonsterSnapshot(entity).actions) {
+      if (action.usage?.type === 'perRest') perRest.add(action.id);
+      if (action.usage?.type === 'perDay') perDay.add(action.id);
+    }
+  }
+  const expended = usage.expended.filter((id) => !perRest.has(id));
+  const counts: Record<string, number> = {};
+  for (const [key, value] of Object.entries(usage.counts)) {
+    const feature = featureCadence[key];
+    if (feature === 'short') continue;
+    if (cadence === 'long' && (feature === 'long' || perDay.has(key))) continue;
+    counts[key] = value;
+  }
+  const next: UsageState = { expended, counts };
+  if (sameUsage(usage, next)) return [];
+  return [{ type: 'entity.systemDataSet', entityId: entity.id, key: 'usage', value: next }];
+}
+
 /** Uses remaining for a counted feature key in `usage.counts`. */
 export function usesLeft(entity: Entity, key: string, maxUses: number): number {
   const used = readUsage(entity).counts[key] ?? 0;
