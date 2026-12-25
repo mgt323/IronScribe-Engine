@@ -190,8 +190,6 @@ export const ACTION_ECONOMY_CASES = [
       // Deterministic decision probe: even if wantsAction=true, decision must return kind: "none".
       const menu = ctx.engine().menu('hero');
       const prompt = buildDecisionPrompt(menu, 'I steady my breathing and watch the ogre.');
-      const decision = await ctx.session.orchestrator.engine;
-      void decision;
       ctx.decisionProbe = await ctx.client.generateObject({
         name: 'decision',
         schema: buildDecisionSchema(menu),

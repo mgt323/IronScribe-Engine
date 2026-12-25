@@ -17,7 +17,7 @@ import {
   parseArgs as parseArgs7a,
   unreachable,
 } from '../stage-7a/lib/client.mjs';
-import { report } from '../stage-7a/lib/report.mjs';
+import { report } from '../stage-7c/lib/report.mjs';
 import { ACTION_ECONOMY_CASES } from './cases/action-economy.mjs';
 import { BOUNDARY_CASES } from './cases/boundary.mjs';
 import { EFFECTS_CASES } from './cases/effects.mjs';

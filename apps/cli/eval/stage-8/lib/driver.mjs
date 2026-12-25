@@ -22,6 +22,7 @@ export function snapshot(session, catalog) {
     hp: Object.fromEntries(entities.map(([id, e]) => [id, e.hp.current])),
     maxHp: Object.fromEntries(entities.map(([id, e]) => [id, e.hp.max])),
     prox: Object.fromEntries(entities.map(([id, e]) => [id, e.proximity])),
+    engaged: entities.filter(([, e]) => e.proximity === 'engaged').map(([, e]) => e.name),
     names: Object.fromEntries(entities.map(([id, e]) => [id, e.name])),
     encounter: readEncounter(engine.state),
     view: buildDndUiView(engine.state, HERO, catalog),
