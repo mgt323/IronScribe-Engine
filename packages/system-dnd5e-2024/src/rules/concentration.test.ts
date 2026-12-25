@@ -16,6 +16,7 @@ import { exhaustionOutcome } from './death-saves.js';
 import { addEffect, concentratingEffect, hasEffect, readEffects } from './effects.js';
 import { runDndProcedure } from './procedures.js';
 import { attackOnce, monsterAttack } from './resolve-attack.js';
+import { resolveMultiattack } from './resolve-multiattack.js';
 import { resolveSaveEffect } from './resolve-save.js';
 import { resolveSpell } from './spells.js';
 import { sampleCharacter } from './testing/sample.js';
@@ -415,5 +416,44 @@ describe('Bless applied to attacks, saves and death saves (8C.06)', () => {
     expect(saveFacts[0]?.text).toContain('+1 (Bless 1d4)');
     expect(saveFacts[1]?.text).not.toContain('Bless');
     expect(hasEffect(applyEvents(blessed, res.events), 'ally', 'bless')).toBe(false);
+  });
+
+  it('drops Bless on Multiattack hit 1 so hit 2 and the following save lose the bonus', () => {
+    const abolethTemplate = catalog.monsters.get('aboleth');
+    if (!abolethTemplate) throw new Error('missing aboleth');
+    const abo = monsterToEntity(abolethTemplate, 'abo');
+    const caster = makeHero('caster');
+    const ally = makeHero('ally');
+    const blessed = withBless(makeState(abo, caster, ally), 'caster', ['caster', 'abo', 'ally']);
+    // Hit 1 (Tentacle): abo bless 1d4=2, d20=15 (hit), 2d6=6,6 (+5=17 dmg);
+    //   caster Conc save: bless 1d4=1, d20=2 (3 vs DC 10 -> fail, drops Bless on everyone)
+    // Hit 2 (Tentacle): no Bless draw; d20=15 (hit), 2d6=1,1 (+5=7 dmg)
+    // Step 3 (Consume Memories): 3d6=1,1,1; no Bless draw; INT d20=18 (save)
+    const rng = createScriptedRng([2, 15, 6, 6, 1, 2, 15, 1, 1, 1, 1, 1, 18]);
+    const res = resolveMultiattack(
+      blessed,
+      {
+        actorId: 'abo',
+        action: {
+          alias: 'A1',
+          actionId: 'monster:multiattack',
+          label: 'Multiattack',
+          needsTarget: true,
+        },
+        target: { alias: 'T1', entityId: 'caster', label: 'caster' },
+        targets: [{ alias: 'T1', entityId: 'caster', label: 'caster' }],
+      },
+      rng,
+      catalog,
+    );
+    const attackFacts = res.facts.filter((f) => f.key === 'attack');
+    expect(attackFacts).toHaveLength(2);
+    expect(attackFacts[0]?.text).toContain('+2 (Bless 1d4)');
+    expect(attackFacts[1]?.text).not.toContain('Bless');
+    const saveFact = res.facts.find((f) => f.key === 'save');
+    expect(saveFact?.text).not.toContain('Bless');
+    expect(hasEffect(applyEvents(blessed, res.events), 'abo', 'bless')).toBe(false);
+    expect(hasEffect(applyEvents(blessed, res.events), 'ally', 'bless')).toBe(false);
+    expect(() => rng.int(1, 4)).toThrow(/exhausted/i);
   });
 });
