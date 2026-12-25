@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 
-import type { SpawnRequest } from '@iron-scribe/engine-core';
+import type { Procedure, SpawnRequest } from '@iron-scribe/engine-core';
 
 import type { CliSession, LineWriter } from './session.js';
 
@@ -41,6 +41,36 @@ export function parseSpawn(rest: string): SpawnRequest {
   return attitude === undefined ? { query, count } : { query, count, attitude };
 }
 
+const REST_SHORT_USAGE = 'Usage: /rest short [n]';
+const REST_LONG_USAGE = 'Usage: /rest long';
+const REST_USAGE = `${REST_SHORT_USAGE}\n${REST_LONG_USAGE}`;
+
+function parseHitDiceToken(token: string): number {
+  if (!/^\d+$/.test(token)) throw new Error(REST_SHORT_USAGE);
+  const value = Number(token);
+  if (!Number.isSafeInteger(value)) throw new Error(REST_SHORT_USAGE);
+  return value;
+}
+
+/** `/rest short [n]` (omitted n is 0) or `/rest long`. */
+export function parseRest(rest: string, actorId: string): Procedure {
+  const tokens = rest
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token !== '');
+  const kind = tokens[0];
+  if (kind === 'short') {
+    if (tokens.length > 2) throw new Error(REST_SHORT_USAGE);
+    const hitDiceToSpend = tokens[1] === undefined ? 0 : parseHitDiceToken(tokens[1]);
+    return { kind: 'shortRest', actorId, hitDiceToSpend };
+  }
+  if (kind === 'long') {
+    if (tokens.length !== 1) throw new Error(REST_LONG_USAGE);
+    return { kind: 'longRest', actorId };
+  }
+  throw new Error(REST_USAGE);
+}
+
 const ACT_USAGE = 'Usage: /act A# [T#] [T#] [T#]';
 
 export function parseAct(rest: string): ActionRequestInput {
@@ -66,6 +96,8 @@ export const HELP = `Commands:
   /act A# [T#] [T#] [T#]  take a menu action (area spells take up to 3 targets)
   /spawn <query> [count] [hostile|neutral|friendly]
   /init               roll initiative
+  /rest short [n]     short rest, spending n Hit Dice (default 0)
+  /rest long          long rest
   /end                pass remaining actions
   /undo, /redo        one player step, including its NPC response
   /log                prompts, facts, narration, RNG
