@@ -8,6 +8,9 @@ import { readDeathSaves, type DeathSaveState } from './death-saves.js';
 import { concentratingEffect, effectsOn, type EffectKind } from './effects.js';
 import { buildMenu } from './menu.js';
 import { dndCanRest } from './rest.js';
+import { buildCharacterSheetView, type DndCharacterSheetView } from './ui-sheet.js';
+
+export type { DndCharacterSheetView } from './ui-sheet.js';
 
 export type DndAttitudeValue = 'hostile' | 'neutral' | 'friendly';
 
@@ -37,6 +40,15 @@ export interface DndCombatView {
   readonly phase: CombatPhase;
   readonly currentActorId: EntityId | null;
   readonly turnBudget: TurnBudget | null;
+}
+
+export interface DndUiView {
+  readonly combat: DndCombatView;
+  readonly canShortRest: boolean;
+  readonly canLongRest: boolean;
+  readonly engaged: readonly DndEntityView[];
+  readonly nearby: readonly DndEntityView[];
+  readonly sheet: DndCharacterSheetView | null;
 }
 
 function readAttitude(entity: Entity): DndAttitudeValue | null {
@@ -115,5 +127,20 @@ export function buildCombatView(
     },
     canShortRest,
     canLongRest,
+  };
+}
+
+/** Pure UI projection of combat, scene entities, rest eligibility, and character sheet. */
+export function buildDndUiView(state: GameState, actorId: EntityId, catalog: Catalog): DndUiView {
+  const { combat, canShortRest, canLongRest } = buildCombatView(state, actorId, catalog);
+  const { engaged, nearby } = buildSceneEntities(state, catalog);
+  const sheet = buildCharacterSheetView(state, actorId, catalog);
+  return {
+    combat,
+    canShortRest,
+    canLongRest,
+    engaged,
+    nearby,
+    sheet,
   };
 }

@@ -72,3 +72,10 @@ export {
 export { abilityModifier, proficiencyBonus } from './rules/modifiers.js';
 export { resolveDndSpawn } from './rules/spawn-intent.js';
 export { createDnd5eSystem } from './rules/system.js';
+export {
+  buildDndUiView,
+  type DndCharacterSheetView,
+  type DndCombatView,
+  type DndEntityView,
+  type DndUiView,
+} from './rules/ui-view.js';
